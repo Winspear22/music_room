@@ -6,7 +6,7 @@
 #    By: adnen <adnen@student.42.fr>                +#+  +:+       +#+         #
 #                                                 +#+#+#+#+#+   +#+            #
 #    Created: 2026/11/25 10:13:11 by adnen             #+#    #+#              #
-#    Updated: 2026/11/27 00:45:51 by adnen            ###   ########.fr        #
+#    Updated: 2026/11/30 18:45:51 by adnen            ###   ########.fr        #
 #                                                                              #
 # **************************************************************************** #
 
@@ -57,5 +57,14 @@ db-shell:
 
 redis-cli:
 	@sh -c 'set -a && . ./.env && set +a && $(COMPOSE) exec redis redis-cli -a "$$REDIS_PASSWORD"'
+
+db-migrate:
+	$(COMPOSE) exec backend npm run migration:run
+
+db-revert:
+	$(COMPOSE) exec backend npm run migration:revert
+
+db-show:
+	$(COMPOSE) exec backend npm run migration:show
 
 .PHONY: all up dev down stop logs ps shell db-shell redis-cli test lint build clean fclean re
