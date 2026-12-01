@@ -14,6 +14,7 @@ import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 //import { ClassSerializerInterceptor } from '@nestjs/common';
 import { HealthModule } from './health/health.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { MailModule } from './mail/mail.module.js';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { RedisModule } from './redis/redis.module.js';
     DatabaseModule,
     HealthModule,
     RedisModule,
+    MailModule,
   ],
   controllers: [AppController],
   providers: [AppService, 
