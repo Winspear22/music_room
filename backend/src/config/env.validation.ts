@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/27 14:34:25 by adnen             #+#    #+#             */
-/*   Updated: 2026/11/27 14:34:26 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/01 02:16:38 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -31,4 +31,5 @@ export const envValidationSchema = Joi.object({
   SMTP_PORT: Joi.number().port().default(587),
   SMTP_FROM: Joi.string().required(),
   MAILPIT_UI_PORT: Joi.number().port().optional(),
+  SWAGGER_ENABLED: Joi.boolean().default(true),
 });
