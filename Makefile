@@ -6,65 +6,85 @@
 #    By: adnen <adnen@student.42.fr>                +#+  +:+       +#+         #
 #                                                 +#+#+#+#+#+   +#+            #
 #    Created: 2026/11/25 10:13:11 by adnen             #+#    #+#              #
-#    Updated: 2026/11/30 18:45:51 by adnen            ###   ########.fr        #
+#    Updated: 2026/12/01 04:07:00 by adnen            ###   ########.fr        #
 #                                                                              #
 # **************************************************************************** #
 
+# Détecte automatiquement docker compose (v2) ou docker-compose (v1)
 COMPOSE := $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
 
+# Cible par défaut : lance toute la stack en arrière-plan
 all: up
 
+# Construit et démarre les conteneurs en arrière-plan (-d) avec volumes anonymes neufs (-V)
 up:
 	$(COMPOSE) up -d --build -V
 
+# Construit et démarre les conteneurs au premier plan (logs en direct, Ctrl+C pour arrêter)
 dev:
 	$(COMPOSE) up --build -V
 
+# Arrête et supprime les conteneurs et le réseau (garde les volumes BDD/Redis)
 down:
 	$(COMPOSE) down
 
+# Met les conteneurs en pause sans les supprimer
 stop:
 	$(COMPOSE) stop
 
+# Affiche et suit les logs du back-end en temps réel
 logs:
 	$(COMPOSE) logs -f backend
 
+# Liste l'état des conteneurs du projet (Up, healthy, ports)
 ps:
 	$(COMPOSE) ps
 
+# Ouvre un terminal sh à l'intérieur du conteneur backend
 shell:
 	$(COMPOSE) exec backend sh
 
+# Lance les tests unitaires Vitest dans le conteneur backend
 test:
 	$(COMPOSE) exec backend npm test
 
+# Lance le linter (oxlint) dans le conteneur backend
 lint:
 	$(COMPOSE) exec backend npm run lint
 
+# Construit ou reconstruit les images Docker sans démarrer les conteneurs
 build:
 	$(COMPOSE) build
 
+# Supprime les conteneurs, y compris les orphelins
 clean:
 	$(COMPOSE) down --remove-orphans
 
+# Nettoyage complet : supprime conteneurs, volumes (-v) et images locales (--rmi local)
 fclean:
 	$(COMPOSE) down -v --rmi local --remove-orphans
 
+# Repart de zéro : nettoyage complet puis redémarrage
 re: fclean up
 
+# Ouvre le client SQL psql connecté à la base PostgreSQL
 db-shell:
 	$(COMPOSE) exec postgresql sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
+# Ouvre redis-cli authentifié avec le mot de passe du .env
 redis-cli:
 	@sh -c 'set -a && . ./.env && set +a && $(COMPOSE) exec redis redis-cli -a "$$REDIS_PASSWORD"'
 
+# Compile le back-end et exécute les migrations TypeORM en attente
 db-migrate:
 	$(COMPOSE) exec backend npm run migration:run
 
+# Annule la dernière migration TypeORM exécutée
 db-revert:
 	$(COMPOSE) exec backend npm run migration:revert
 
+# Affiche la liste des migrations ([X] appliquée / [ ] en attente)
 db-show:
 	$(COMPOSE) exec backend npm run migration:show
 
-.PHONY: all up dev down stop logs ps shell db-shell redis-cli test lint build clean fclean re
+.PHONY: all up dev down stop logs ps shell db-shell redis-cli db-migrate db-revert db-show test lint build clean fclean re
