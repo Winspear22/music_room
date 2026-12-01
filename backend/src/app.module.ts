@@ -12,6 +12,8 @@ import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { UnknownExceptionFilter } from './common/filters/unknown-exception.filter.js';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 //import { ClassSerializerInterceptor } from '@nestjs/common';
+import { HealthModule } from './health/health.module.js';
+import { RedisModule } from './redis/redis.module.js';
 
 @Module({
   imports: [
@@ -20,7 +22,9 @@ import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
       load: [databaseConfig, redisConfig, mailConfig],
       validationSchema: envValidationSchema,
     }),
-    DatabaseModule
+    DatabaseModule,
+    HealthModule,
+    RedisModule,
   ],
   controllers: [AppController],
   providers: [AppService, 
