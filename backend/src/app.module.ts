@@ -7,6 +7,11 @@ import mailConfig from './config/mail.config.js';
 import redisConfig from './config/redis.config.js';
 import { envValidationSchema } from './config/env.validation.js';
 import { DatabaseModule } from './database/database.module.js';
+import { DatabaseExceptionFilter } from './common/filters/database-exception.filter.js';
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
+import { UnknownExceptionFilter } from './common/filters/unknown-exception.filter.js';
+import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
+import { ClassSerializerInterceptor } from '@nestjs/common';
 
 @Module({
   imports: [
@@ -18,6 +23,10 @@ import { DatabaseModule } from './database/database.module.js';
     DatabaseModule
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, 
+  //{ provide: APP_INTERCEPTOR, useClass: ClassSerializerInterceptor }, //APP_INTERCEPTOR : "applique ce filtre avant et après les controllers (réservé au interceptor)"
+  { provide: APP_FILTER, useClass: UnknownExceptionFilter },
+  { provide: APP_FILTER, useClass: HttpExceptionFilter },
+  { provide: APP_FILTER, useClass: DatabaseExceptionFilter },], //APP_FILTER : "applique ce filtrer à toute l'appli"
 })
 export class AppModule {}
