@@ -6,7 +6,10 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/03 03:56:07 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/03 03:56:08 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/03 06:18:42 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
+describe('FriendsService', () => {
+  it.todo('send, accept, reject, remove and block friends');
+});

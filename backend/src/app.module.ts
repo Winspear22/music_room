@@ -16,6 +16,7 @@ import { HealthModule } from './health/health.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { MailModule } from './mail/mail.module.js';
 import { UsersModule } from './users/users.module.js';
+import { FriendsModule } from './friends/friends.module.js';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { UsersModule } from './users/users.module.js';
     RedisModule,
     MailModule,
     UsersModule,
+    FriendsModule,
   ],
   controllers: [AppController],
   providers: [AppService, 
