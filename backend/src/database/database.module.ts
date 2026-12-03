@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/27 14:34:07 by adnen             #+#    #+#             */
-/*   Updated: 2026/11/27 14:35:06 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/03 02:41:51 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -24,6 +24,7 @@ import databaseConfig from '../config/database.config.js';
         configService: ConfigService,
       ) => ({
         type: 'postgres',
+        uuidExtension: 'pgcrypto',
         host: db.host,
         port: db.port,
         username: db.user,
