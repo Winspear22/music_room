@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/27 14:34:25 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/01 02:16:38 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/06 03:27:56 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -32,4 +32,11 @@ export const envValidationSchema = Joi.object({
   SMTP_FROM: Joi.string().required(),
   MAILPIT_UI_PORT: Joi.number().port().optional(),
   SWAGGER_ENABLED: Joi.boolean().default(true),
+  JWT_ACCESS_SECRET: Joi.string().min(32).required(),
+  JWT_ACCESS_TTL_SECONDS: Joi.number().integer().min(60).default(900),
+  REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().min(1).default(14),
+  EMAIL_VERIFICATION_TTL_HOURS: Joi.number().integer().min(1).default(24),
+  PASSWORD_RESET_TTL_MINUTES: Joi.number().integer().min(5).default(15),
+  FRONTEND_URL: Joi.string().uri().default('http://localhost:5173'),
+  MOBILE_DEEP_LINK_URL: Joi.string().default('musicroom://auth/callback'),
 });

@@ -17,12 +17,13 @@ import { RedisModule } from './redis/redis.module.js';
 import { MailModule } from './mail/mail.module.js';
 import { UsersModule } from './users/users.module.js';
 import { FriendsModule } from './friends/friends.module.js';
+import authConfig from './config/auth.config.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [databaseConfig, redisConfig, mailConfig],
+      load: [databaseConfig, redisConfig, mailConfig, authConfig],
       validationSchema: envValidationSchema,
     }),
     DatabaseModule,
