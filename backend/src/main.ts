@@ -16,6 +16,13 @@ async function bootstrap() {
     }),
   );
   const configService = app.get(ConfigService);
+  const frontendUrl = configService.get<string>('FRONTEND_URL', 'http://localhost:5173');
+  app.enableCors({
+    origin: [frontendUrl, 'http://localhost:8081', 'http://127.0.0.1:8081'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-App-Platform', 'X-App-Device', 'X-App-Version'],
+  });
+
   // Configuration du Swagger
   if (configService.get<boolean>('SWAGGER_ENABLED', false))
   {
