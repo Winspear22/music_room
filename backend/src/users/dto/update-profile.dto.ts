@@ -106,7 +106,7 @@ export class UpdateProfileDto
 
     @ApiPropertyOptional({ example: 'https://example.com/avatar.png' })
     @IsOptional()
-    @IsUrl({ require_protocol: true })
+    @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
     @MaxLength(500)
     avatarUrl?: string;
 

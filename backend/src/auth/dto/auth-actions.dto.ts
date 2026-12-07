@@ -11,11 +11,20 @@
 /* ************************************************************************** */
 
 import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+
+function trimString({ value }: { value: unknown }): unknown
+{
+    if (typeof value === 'string')
+        return value.trim();
+    return value;
+}
 
 export class VerifyMailDto
 {
     @ApiProperty()
+    @Transform(trimString)
     @IsString()
     @IsNotEmpty()
     token!: string;
@@ -24,6 +33,7 @@ export class VerifyMailDto
 export class EmailOnlyDto
 {
     @ApiProperty({ example: 'alice@42.fr' })
+    @Transform(trimString)
     @IsEmail()
     @MaxLength(255)
     email!: string;
@@ -32,6 +42,7 @@ export class EmailOnlyDto
 export class ResetPasswordDto
 {
     @ApiProperty()
+    @Transform(trimString)
     @IsString()
     @IsNotEmpty()
     token!: string;

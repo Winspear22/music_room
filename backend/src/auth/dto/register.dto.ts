@@ -10,17 +10,27 @@
 /*                                                                            */
 /* ************************************************************************** */
 
-import { ApiProperty,  } from "@nestjs/swagger";
-import { IsEmail, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import { IsEmail, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+
+function trimString({ value }: { value: unknown }): unknown
+{
+    if (typeof value === 'string')
+        return value.trim();
+    return value;
+}
 
 export class RegisterDTO
 {
     @ApiProperty({ example: 'alice@42.fr' })
+    @Transform(trimString)
     @IsEmail()
     @MaxLength(255)
     email!: string;
 
     @ApiProperty({ example: 'alice_music' })
+    @Transform(trimString)
     @IsString()
     @MinLength(3)
     @MaxLength(30)

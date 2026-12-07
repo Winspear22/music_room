@@ -52,6 +52,19 @@ export class UsersService
         return toProfileResponse(target, 'public');
     }
 
+    // Ne fusionne que les clés définies (évite que class-transformer ES2023 écrase avec undefined)
+    // et bloque toute clé dangereuse (prototype pollution)
+    private mergeDefined<T extends object>(current: T | null | undefined, patch: Partial<T>): T
+    {
+        const safeEntries = Object.entries(patch).filter(([key, value]) =>
+            value !== undefined
+            && key !== '__proto__'
+            && key !== 'constructor'
+            && key !== 'prototype',
+        );
+        return Object.assign({}, current ?? {}, Object.fromEntries(safeEntries)) as T;
+    }
+
     async updateMyProfile(userId: string, dto: UpdateProfileDto): Promise<ProfileResponse>
     {
         const user = await this.findByIdOrFail(userId);
@@ -61,11 +74,11 @@ export class UsersService
 
         // Merge partiel sur les colonnes JSONB sans écraser les sous-clés non envoyées
         if (dto.friendsInfo !== undefined)
-            user.friendsInfo = Object.assign({}, user.friendsInfo, dto.friendsInfo);
+            user.friendsInfo = this.mergeDefined(user.friendsInfo, dto.friendsInfo);
         if (dto.privateInfo !== undefined)
-            user.privateInfo = Object.assign({}, user.privateInfo, dto.privateInfo);
+            user.privateInfo = this.mergeDefined(user.privateInfo, dto.privateInfo);
         if (dto.musicPreferences !== undefined)
-            user.musicPreferences = Object.assign({}, user.musicPreferences, dto.musicPreferences);
+            user.musicPreferences = this.mergeDefined(user.musicPreferences, dto.musicPreferences);
         const saved = await this.usersRepo.save(user);
         return toProfileResponse(saved, 'self');
     }

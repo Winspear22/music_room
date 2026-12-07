@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/01 03:28:13 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/01 03:28:52 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/07 04:07:15 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -15,9 +15,13 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { DataSource } from 'typeorm';
 import { RedisService } from '../redis/redis.service.js';
+import { Public } from '../common/decorators/public.decorator.js';
+
+
 
 // NE T'EMMERDE PAS A COMPRENDRE CA, C'EST JUSTE POUR FAIRE DU HEALTH CHECK DES CONTENEURS ET DES SERVICES
 
+@Public()
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
