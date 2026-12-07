@@ -26,6 +26,25 @@ services:
         condition: service_healthy
     networks:
       - music_room_net
+  mobile:
+    build:
+      context: ./mobile
+      dockerfile: Dockerfile
+      target: dev
+    container_name: music_room_mobile
+    restart: unless-stopped
+    environment:
+      # Passe UNIQUEMENT EXPO_TOKEN (jamais les secrets Postgres/JWT du backend !)
+      EXPO_TOKEN: ${EXPO_TOKEN:-}
+    ports:
+      - "${MOBILE_PORT:-8081}:8081"
+    volumes:
+      - ./mobile:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - music_room_net
   postgresql:
     image: postgres:17
     container_name: postgres_db

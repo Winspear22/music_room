@@ -87,4 +87,12 @@ db-revert:
 db-show:
 	$(COMPOSE) exec backend npm run migration:show
 
-.PHONY: all up dev down stop logs ps shell db-shell redis-cli db-migrate db-revert db-show test lint build clean fclean re
+# Affiche et suit les logs Expo (mobile / web)
+mobile-logs:
+	$(COMPOSE) logs -f mobile
+
+# Lance Expo en mode --tunnel avec QR code pour ton vrai téléphone Android/iOS
+mobile-tunnel:
+	$(COMPOSE) exec mobile npx expo start --tunnel --port 8082
+
+.PHONY: all up dev down stop logs ps shell db-shell redis-cli db-migrate db-revert db-show mobile-logs mobile-tunnel test lint build clean fclean re
