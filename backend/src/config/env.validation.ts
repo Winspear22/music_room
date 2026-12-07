@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/27 14:34:25 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/06 03:27:56 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/07 04:41:58 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -39,4 +39,13 @@ export const envValidationSchema = Joi.object({
   PASSWORD_RESET_TTL_MINUTES: Joi.number().integer().min(5).default(15),
   FRONTEND_URL: Joi.string().uri().default('http://localhost:5173'),
   MOBILE_DEEP_LINK_URL: Joi.string().default('musicroom://auth/callback'),
+  GOOGLE_CLIENT_ID: Joi.string().allow('').optional(),
+  GOOGLE_CLIENT_SECRET: Joi.string().allow('').optional(),
+  GOOGLE_CALLBACK_URL: Joi.string().uri().allow('').optional(),
+  FACEBOOK_CLIENT_ID: Joi.string().allow('').optional(),
+  FACEBOOK_CLIENT_SECRET: Joi.string().allow('').optional(),
+  FACEBOOK_CALLBACK_URL: Joi.string().uri().allow('').optional(),
+  FORTYTWO_CLIENT_ID: Joi.string().allow('').optional(),
+  FORTYTWO_CLIENT_SECRET: Joi.string().allow('').optional(),
+  FORTYTWO_CALLBACK_URL: Joi.string().uri().allow('').optional(),
 });

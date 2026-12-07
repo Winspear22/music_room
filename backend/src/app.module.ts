@@ -19,12 +19,13 @@ import { HealthModule } from './health/health.module.js';
 import { MailModule } from './mail/mail.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { UsersModule } from './users/users.module.js';
+import oauthConfig from './config/oauth.config.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [databaseConfig, redisConfig, mailConfig, authConfig],
+      load: [databaseConfig, redisConfig, mailConfig, authConfig, oauthConfig],
       validationSchema: envValidationSchema,
     }),
       DatabaseModule,

@@ -22,7 +22,7 @@ export function sendError(res: Response, req: Request, body: ErrorBody): void
 {
     res.status(body.statusCode).json({
     ...body,
-    path: req.url,
+    path: req.url.split('?')[0], // sans la query string (ne jamais renvoyer code/state/token)
     timestamp: new Date().toISOString(),
   });
 }

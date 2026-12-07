@@ -77,4 +77,10 @@ export class RedisService implements OnModuleDestroy
     {
         return this.client.pexpire(key, ttlMs);
     }
+
+    async incrWithExpiry(key: string, ttlMs: number): Promise<number>
+    {
+        const script = 'local c = redis.call("INCR", KEYS[1]); if c == 1 then redis.call("PEXPIRE", KEYS[1], ARGV[1]); end; return c;';
+        return Number(await this.client.eval(script, 1, key, ttlMs));
+    }
 }

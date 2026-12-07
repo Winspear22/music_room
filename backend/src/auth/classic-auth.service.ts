@@ -21,7 +21,7 @@ import {
 import { type ConfigType } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
-import { DataSource, IsNull, Repository } from 'typeorm';
+import { DataSource, IsNull, Raw, Repository } from 'typeorm';
 import authConfig from '../config/auth.config.js';
 import { MailService } from '../mail/mail.service.js';
 import { User } from '../users/entities/user.entity.js';
@@ -56,9 +56,12 @@ export class ClassicAuthService
         const email = dto.email.trim().toLowerCase();
         const username = dto.username.trim();
 
-        // 1. Refuse si email ou username déjà utilisé (409 Conflict)
+        // 1. Refuse si email ou username déjà utilisé (409 Conflict) — pseudo insensible à la casse
         const existing = await this.usersRepo.findOne({
-            where: [{ email }, { username }],
+            where: [
+                { email },
+                { username: Raw((alias) => `LOWER(${alias}) = LOWER(:username)`, { username }) },
+            ],
             select: { id: true, email: true, username: true },
         });
         if (existing)
