@@ -6,11 +6,11 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/07 06:33:31 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/07 06:39:17 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 03:45:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
-import { Pressable, Text, type ViewStyle } from 'react-native';
+import { Pressable, Text, type TextStyle, type ViewStyle } from 'react-native';
 import { styles } from '../styles/styles';
 
 interface SimpleButtonProps
@@ -19,7 +19,8 @@ interface SimpleButtonProps
     onPress: () => void;
     loading?: boolean;
     disabled?: boolean;
-    secondary?: boolean;
+    variant?: 'primary' | 'outline' | 'danger';
+    compact?: boolean;
 }
 
 export function SimpleButton({
@@ -27,13 +28,26 @@ export function SimpleButton({
     onPress,
     loading = false,
     disabled = false,
-    secondary = false,
+    variant = 'primary',
+    compact = false,
 }: SimpleButtonProps)
 {
     const isDisabled = disabled || loading;
     const buttonStyles: ViewStyle[] = [styles.button];
-    if (secondary)
-        buttonStyles.push(styles.buttonSecondary);
+    const labelStyles: TextStyle[] = [styles.buttonLabel];
+
+    if (variant === 'outline')
+    {
+        buttonStyles.push(styles.buttonOutline);
+        labelStyles.push(styles.buttonLabelOutline);
+    }
+    if (variant === 'danger')
+    {
+        buttonStyles.push(styles.buttonDanger);
+        labelStyles.push(styles.buttonLabelDanger);
+    }
+    if (compact)
+        buttonStyles.push(styles.buttonCompact);
     if (isDisabled)
         buttonStyles.push(styles.buttonDisabled);
 
@@ -43,7 +57,7 @@ export function SimpleButton({
 
     return (
         <Pressable style={buttonStyles} onPress={onPress} disabled={isDisabled}>
-            <Text style={styles.buttonLabel}>{label}</Text>
+            <Text style={labelStyles}>{label}</Text>
         </Pressable>
     );
 }
