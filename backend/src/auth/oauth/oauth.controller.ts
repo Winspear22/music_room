@@ -89,6 +89,16 @@ export class OAuthController
         return `${this.config.frontendUrl.replace(/\/+$/, '')}/auth/callback?${params.toString()}`;
     }
 
+    // IMPORTANT : toujours déclarer @Get('accounts') AVANT @Get(':provider')
+    @Get('accounts')
+    @ApiBearerAuth('access-token')
+    @ApiOperation({ summary: 'List OAuth providers currently linked to authenticated user' })
+    async listLinkedAccounts(@CurrentUser() user: AuthUser)
+    {
+        const providers = await this.oauthService.getLinkedProviders(user.id);
+        return { providers };
+    }
+
     @Public()
     @Get(':provider')
     @RateLimit(30, 60)

@@ -24,6 +24,7 @@ import {
     type StoredTokens,
 } from './src/api/storage';
 import { SimpleButton } from './src/components/SimpleButton';
+import { HomeScreen } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
@@ -31,11 +32,11 @@ import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen';
 import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
 import { styles } from './src/styles/styles';
 
-export type Screen = 'login' | 'register' | 'verify' | 'reset' | 'profile';
+export type Screen = 'home' | 'login' | 'register' | 'verify' | 'reset' | 'profile';
 
 export default function App()
 {
-    const [screen, setScreen] = useState<Screen>('login');
+    const [screen, setScreen] = useState<Screen>('home');
     const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
     const [pendingEmail, setPendingEmail] = useState('');
     const [tokens, setTokens] = useState<StoredTokens | null>(null);
@@ -57,10 +58,7 @@ export default function App()
             setApiUrl(activeUrl);
             const savedTokens = await loadTokens();
             if (savedTokens)
-            {
                 setTokens(savedTokens);
-                setScreen('profile');
-            }
 
             try
             {
@@ -70,12 +68,18 @@ export default function App()
                     handleTokensRefreshed,
                 );
                 if (outcome?.error)
+                {
                     setFlashError(outcome.error);
+                    if (!savedTokens)
+                        setScreen('login');
+                    else
+                        setScreen('profile');
+                }
                 if (outcome?.tokens)
                 {
                     await saveTokens(outcome.tokens);
                     setTokens(outcome.tokens);
-                    setScreen('profile');
+                    setScreen('home');
                 }
                 if (outcome?.linkedProvider)
                 {
@@ -132,12 +136,7 @@ export default function App()
 
     function handleBrandPress()
     {
-        if (tokens)
-        {
-            goTo('profile');
-            return;
-        }
-        goTo('login');
+        goTo('home');
     }
 
     function handleBackFromReset()
@@ -154,7 +153,7 @@ export default function App()
     {
         await saveTokens(nextTokens);
         setTokens(nextTokens);
-        goTo('profile');
+        goTo('home');
     }
 
     async function handleSessionExpired()
@@ -207,6 +206,11 @@ export default function App()
         {
             return (
                 <View style={styles.navActions}>
+                    <Pressable onPress={() => goTo('home')}>
+                        <Text style={[styles.navLink, screen === 'home' && styles.navLinkActive]}>
+                            Accueil
+                        </Text>
+                    </Pressable>
                     <Pressable onPress={() => goTo('profile')}>
                         <Text style={[styles.navLink, screen === 'profile' && styles.navLinkActive]}>
                             Mon profil
@@ -219,6 +223,11 @@ export default function App()
 
         return (
             <View style={styles.navActions}>
+                <Pressable onPress={() => goTo('home')}>
+                    <Text style={[styles.navLink, screen === 'home' && styles.navLinkActive]}>
+                        Accueil
+                    </Text>
+                </Pressable>
                 <Pressable onPress={() => goTo('login')}>
                     <Text style={[styles.navLink, screen === 'login' && styles.navLinkActive]}>
                         Connexion
@@ -237,6 +246,20 @@ export default function App()
                 <View style={styles.centerLoading}>
                     <Text style={styles.footerText}>Chargement...</Text>
                 </View>
+            );
+        }
+
+        if (screen === 'home')
+        {
+            return (
+                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                    <HomeScreen
+                        isAuthenticated={tokens !== null}
+                        onGoLogin={() => goTo('login')}
+                        onGoRegister={() => goTo('register')}
+                        onGoProfile={() => goTo('profile')}
+                    />
+                </ScrollView>
             );
         }
 

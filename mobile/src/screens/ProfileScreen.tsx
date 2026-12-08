@@ -6,17 +6,24 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:25:46 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:45:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:03:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { ApiError, authRequest, type TokenPair } from '../api/client';
-import { type OAuthProvider, startOAuthLink, unlinkOAuthProvider } from '../api/oauth';
-import { Field } from '../components/Field';
+import {
+    getLinkedProviders,
+    type OAuthProvider,
+    startOAuthLink,
+    unlinkOAuthProvider,
+} from '../api/oauth';
+import { EditableRow } from '../components/EditableRow';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
+
+type ProfileFieldKey = 'displayName' | 'bio' | 'city' | 'phoneNumber' | 'genres';
 
 interface UserProfile
 {
@@ -57,6 +64,20 @@ function parseGenres(raw: string): string[]
         .filter((item) => item.length > 0);
 }
 
+function buildPatchBody(field: ProfileFieldKey, raw: string): Record<string, unknown>
+{
+    const trimmed = raw.trim();
+    if (field === 'displayName')
+        return { displayName: trimmed };
+    if (field === 'bio')
+        return { bio: trimmed };
+    if (field === 'city')
+        return { friendsInfo: { city: trimmed } };
+    if (field === 'phoneNumber')
+        return { privateInfo: { phoneNumber: trimmed } };
+    return { musicPreferences: { genres: parseGenres(raw) } };
+}
+
 function getInitials(profile: UserProfile): string
 {
     const source = profile.displayName || profile.username;
@@ -75,25 +96,12 @@ export function ProfileScreen({
 }: ProfileScreenProps)
 {
     const [profile, setProfile] = useState<UserProfile | null>(null);
-    const [displayName, setDisplayName] = useState('');
-    const [bio, setBio] = useState('');
-    const [city, setCity] = useState('');
-    const [phoneNumber, setPhoneNumber] = useState('');
-    const [genresText, setGenresText] = useState('');
+    const [linkedProviders, setLinkedProviders] = useState<OAuthProvider[]>([]);
+    const [editingField, setEditingField] = useState<ProfileFieldKey | null>(null);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(initialError);
     const [success, setSuccess] = useState(initialNotice);
-
-    function fillForm(data: UserProfile)
-    {
-        setProfile(data);
-        setDisplayName(data.displayName ?? '');
-        setBio(data.bio ?? '');
-        setCity(data.friendsInfo?.city ?? '');
-        setPhoneNumber(data.privateInfo?.phoneNumber ?? '');
-        setGenresText((data.musicPreferences?.genres ?? []).join(', '));
-    }
 
     useEffect(() =>
     {
@@ -102,13 +110,21 @@ export function ProfileScreen({
             setLoading(true);
             try
             {
+                let activeTokens = tokens;
+                async function trackRefresh(next: TokenPair): Promise<void>
+                {
+                    activeTokens = next;
+                    await onTokensRefreshed(next);
+                }
                 const data = await authRequest<UserProfile>(
                     apiUrl,
                     '/users/me',
-                    tokens,
-                    onTokensRefreshed,
+                    activeTokens,
+                    trackRefresh,
                 );
-                fillForm(data);
+                const linked = await getLinkedProviders(apiUrl, activeTokens, trackRefresh);
+                setProfile(data);
+                setLinkedProviders(linked);
             }
             catch (err)
             {
@@ -130,7 +146,7 @@ export function ProfileScreen({
         void loadProfile();
     }, []);
 
-    async function handleSave()
+    async function handleSaveField(field: ProfileFieldKey, nextValue: string)
     {
         setBusy(true);
         setError('');
@@ -144,17 +160,12 @@ export function ProfileScreen({
                 onTokensRefreshed,
                 {
                     method: 'PATCH',
-                    body: {
-                        displayName: displayName.trim(),
-                        bio: bio.trim(),
-                        friendsInfo: { city: city.trim() },
-                        privateInfo: { phoneNumber: phoneNumber.trim() },
-                        musicPreferences: { genres: parseGenres(genresText) },
-                    },
+                    body: buildPatchBody(field, nextValue),
                 },
             );
-            fillForm(updated);
-            setSuccess('Profil enregistré !');
+            setProfile(updated);
+            setEditingField(null);
+            setSuccess('Modification enregistrée !');
         }
         catch (err)
         {
@@ -183,7 +194,15 @@ export function ProfileScreen({
         {
             const linked = await startOAuthLink(apiUrl, provider, tokens, onTokensRefreshed);
             if (linked)
+            {
+                setLinkedProviders((prev) =>
+                {
+                    if (prev.includes(linked))
+                        return prev;
+                    return [...prev, linked];
+                });
                 setSuccess(`Compte ${linked} lié avec succès !`);
+            }
         }
         catch (err)
         {
@@ -211,6 +230,7 @@ export function ProfileScreen({
         try
         {
             await unlinkOAuthProvider(apiUrl, provider, tokens, onTokensRefreshed);
+            setLinkedProviders((prev) => prev.filter((item) => item !== provider));
             setSuccess(`Compte ${provider} délié.`);
         }
         catch (err)
@@ -284,6 +304,12 @@ export function ProfileScreen({
         );
     }
 
+    const displayNameValue = profile?.displayName ?? '';
+    const bioValue = profile?.bio ?? '';
+    const cityValue = profile?.friendsInfo?.city ?? '';
+    const phoneValue = profile?.privateInfo?.phoneNumber ?? '';
+    const genresValue = (profile?.musicPreferences?.genres ?? []).join(', ');
+
     return (
         <View style={styles.settingsWrap}>
             {headerCard}
@@ -296,24 +322,62 @@ export function ProfileScreen({
                 </Text>
 
                 <Text style={styles.groupLabel}>Public</Text>
-                <Field label="Nom affiché" value={displayName} onChangeText={setDisplayName} placeholder="Adnen" />
-                <Field label="Bio" value={bio} onChangeText={setBio} placeholder="Fan de techno et jazz" />
-
-                <Text style={styles.groupLabel}>Amis uniquement</Text>
-                <Field label="Ville" value={city} onChangeText={setCity} placeholder="Paris" />
-
-                <Text style={styles.groupLabel}>Privé (toi uniquement)</Text>
-                <Field label="Téléphone" value={phoneNumber} onChangeText={setPhoneNumber} placeholder="+33600000000" />
-
-                <Text style={styles.groupLabel}>Préférences musicales</Text>
-                <Field
-                    label="Genres favoris (séparés par des virgules)"
-                    value={genresText}
-                    onChangeText={setGenresText}
-                    placeholder="Techno, Jazz, Hip-Hop"
+                <EditableRow
+                    label="Nom affiché"
+                    value={displayNameValue}
+                    placeholder="Adnen"
+                    isEditing={editingField === 'displayName'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('displayName')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('displayName', val)}
+                />
+                <EditableRow
+                    label="Bio"
+                    value={bioValue}
+                    placeholder="Fan de techno et jazz"
+                    isEditing={editingField === 'bio'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('bio')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('bio', val)}
                 />
 
-                <SimpleButton title="Enregistrer les modifications" onPress={handleSave} loading={busy} />
+                <Text style={styles.groupLabel}>Amis uniquement</Text>
+                <EditableRow
+                    label="Ville"
+                    value={cityValue}
+                    placeholder="Paris"
+                    isEditing={editingField === 'city'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('city')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('city', val)}
+                />
+
+                <Text style={styles.groupLabel}>Privé (toi uniquement)</Text>
+                <EditableRow
+                    label="Téléphone"
+                    value={phoneValue}
+                    placeholder="+33600000000"
+                    isEditing={editingField === 'phoneNumber'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('phoneNumber')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('phoneNumber', val)}
+                />
+
+                <Text style={styles.groupLabel}>Préférences musicales</Text>
+                <EditableRow
+                    label="Genres favoris (séparés par des virgules)"
+                    value={genresValue}
+                    placeholder="Techno, Jazz, Hip-Hop"
+                    isEditing={editingField === 'genres'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('genres')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('genres', val)}
+                />
             </View>
 
             <View style={styles.sectionCard}>
@@ -321,20 +385,23 @@ export function ProfileScreen({
                 <Text style={styles.sectionSub}>
                     Lie ou délie Google, Facebook ou Intra 42 (impossible de délier ton seul moyen de connexion).
                 </Text>
-                {PROVIDERS.map((item) => (
-                    <View key={item.id} style={styles.listRow}>
-                        <View style={styles.listRowText}>
-                            <Text style={styles.listRowTitle}>{item.name}</Text>
-                            <Text style={styles.listRowSub}>{item.desc}</Text>
-                        </View>
-                        <View style={styles.rowActions}>
-                            <SimpleButton
-                                title="Lier"
-                                onPress={() => handleLink(item.id)}
-                                disabled={busy}
-                                variant="outline"
-                                compact
-                            />
+                {PROVIDERS.map((item) =>
+                {
+                    const isLinked = linkedProviders.includes(item.id);
+                    let statusText = item.desc;
+                    let actionButton = (
+                        <SimpleButton
+                            title="Lier"
+                            onPress={() => handleLink(item.id)}
+                            disabled={busy}
+                            variant="outline"
+                            compact
+                        />
+                    );
+                    if (isLinked)
+                    {
+                        statusText = 'Compte lié à ton profil';
+                        actionButton = (
                             <SimpleButton
                                 title="Délier"
                                 onPress={() => handleUnlink(item.id)}
@@ -342,9 +409,18 @@ export function ProfileScreen({
                                 variant="danger"
                                 compact
                             />
+                        );
+                    }
+                    return (
+                        <View key={item.id} style={styles.listRow}>
+                            <View style={styles.listRowText}>
+                                <Text style={styles.listRowTitle}>{item.name}</Text>
+                                <Text style={styles.listRowSub}>{statusText}</Text>
+                            </View>
+                            {actionButton}
                         </View>
-                    </View>
-                ))}
+                    );
+                })}
             </View>
 
             <View style={styles.sectionCard}>

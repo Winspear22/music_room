@@ -160,6 +160,21 @@ export async function startOAuthLink(
     return confirmed.linked;
 }
 
+export async function getLinkedProviders(
+    apiUrl: string,
+    tokens: TokenPair,
+    onTokensRefreshed: (next: TokenPair) => Promise<void>,
+): Promise<OAuthProvider[]>
+{
+    const res = await authRequest<{ providers: OAuthProvider[] }>(
+        apiUrl,
+        '/auth/oauth/accounts',
+        tokens,
+        onTokensRefreshed,
+    );
+    return res.providers;
+}
+
 export async function unlinkOAuthProvider(
     apiUrl: string,
     provider: OAuthProvider,

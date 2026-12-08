@@ -421,6 +421,15 @@ export class OAuthService
         return `${clean.slice(0, 20)}_${randomBytes(3).toString('hex')}`;
     }
 
+    async getLinkedProviders(userId: string): Promise<OAuthProvider[]>
+    {
+        const rows = await this.oauthRepo.find({
+            where: { userId },
+            select: { provider: true },
+        });
+        return rows.map((row) => row.provider);
+    }
+
     // Garde-fou anti-lockout avec verrou SQL FOR UPDATE (impossible de délier le dernier moyen en parallèle)
     async unlinkProvider(userId: string, provider: string): Promise<void>
     {

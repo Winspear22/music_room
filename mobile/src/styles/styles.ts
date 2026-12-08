@@ -331,6 +331,24 @@ export const styles = StyleSheet.create({
         fontSize: 12,
         fontWeight: '600',
     },
+    badgeWip: {
+        alignSelf: 'flex-start',
+        backgroundColor: '#fef3c7',
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 999,
+        marginBottom: 12,
+    },
+    badgeWipText: {
+        color: '#92400e',
+        fontSize: 12,
+        fontWeight: '600',
+    },
+    homeActions: {
+        flexDirection: 'row',
+        gap: 10,
+        marginTop: 8,
+    },
     listRow: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -356,6 +374,23 @@ export const styles = StyleSheet.create({
     rowActions: {
         flexDirection: 'row',
         gap: 8,
+    },
+    editBlock: {
+        paddingVertical: 12,
+        borderTopWidth: 1,
+        borderTopColor: '#f3f4f6',
+        gap: 10,
+    },
+    valueText: {
+        fontSize: 14,
+        color: '#111827',
+        marginTop: 3,
+    },
+    valueEmpty: {
+        fontSize: 14,
+        color: '#9ca3af',
+        fontStyle: 'italic',
+        marginTop: 3,
     },
     alertError: {
         backgroundColor: '#fef2f2',
