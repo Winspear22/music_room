@@ -25,10 +25,10 @@ interface HomeScreenProps
     onOpenTab: (tab: UpcomingTab) => void;
 }
 
-const UPCOMING_FEATURES: Array<{ tab: UpcomingTab; title: string; desc: string }> = [
-    { tab: 'rooms', title: 'Salles & Votes (V.2.1)', desc: 'Événements musicaux et votes en direct pour le prochain morceau' },
-    { tab: 'playlists', title: 'Playlists collaboratives (V.2.3)', desc: 'Édition multi-utilisateurs de playlists en temps réel' },
-    { tab: 'friends', title: 'Amis & Délégation (V.1 / V.2.2)', desc: 'Ajoute des amis, consulte leurs profils et partage le contrôle' },
+const UPCOMING_FEATURES: Array<{ tab: UpcomingTab; title: string; desc: string; ready: boolean }> = [
+    { tab: 'friends', title: 'Amis & Profils (V.1)', desc: 'Recherche, demandes, blocage mutuel et profils 4 niveaux', ready: true },
+    { tab: 'rooms', title: 'Salles & Votes (V.2.1)', desc: 'Événements musicaux et votes en direct pour le prochain morceau', ready: false },
+    { tab: 'playlists', title: 'Playlists collaboratives (V.2.3)', desc: 'Édition multi-utilisateurs de playlists en temps réel', ready: false },
 ];
 
 export function HomeScreen({
@@ -71,23 +71,29 @@ export function HomeScreen({
             </View>
 
             <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>Prochaines fonctionnalités</Text>
+                <Text style={styles.sectionTitle}>Fonctionnalités Music Room</Text>
                 <Text style={styles.sectionSub}>
-                    Le cœur collaboratif de Music Room arrivera ici.
+                    Accède aux modules prêts ou découvre ceux à venir.
                 </Text>
-                {UPCOMING_FEATURES.map((item) => (
-                    <Pressable
-                        key={item.tab}
-                        style={styles.listRow}
-                        onPress={() => onOpenTab(item.tab)}
-                    >
-                        <View style={styles.listRowText}>
-                            <Text style={styles.listRowTitle}>{item.title}</Text>
-                            <Text style={styles.listRowSub}>{item.desc}</Text>
-                        </View>
-                        <Text style={styles.metaLink}>Bientôt →</Text>
-                    </Pressable>
-                ))}
+                {UPCOMING_FEATURES.map((item) =>
+                {
+                    let statusTag = <Text style={styles.metaLink}>Bientôt →</Text>;
+                    if (item.ready)
+                        statusTag = <Text style={styles.inlineLink}>Ouvrir →</Text>;
+                    return (
+                        <Pressable
+                            key={item.tab}
+                            style={styles.listRow}
+                            onPress={() => onOpenTab(item.tab)}
+                        >
+                            <View style={styles.listRowText}>
+                                <Text style={styles.listRowTitle}>{item.title}</Text>
+                                <Text style={styles.listRowSub}>{item.desc}</Text>
+                            </View>
+                            {statusTag}
+                        </Pressable>
+                    );
+                })}
             </View>
         </View>
     );

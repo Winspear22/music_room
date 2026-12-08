@@ -36,6 +36,11 @@ export class DatabaseExceptionFilter implements ExceptionFilter
             sendError(response, request, {statusCode: HttpStatus.CONFLICT, error: 'Conflict', message: 'Resource already exists',});
             return;
         }
+        if (driverError && driverError.code === '23514')
+        {
+            sendError(response, request, {statusCode: HttpStatus.BAD_REQUEST, error: 'Bad Request', message: 'Invalid data constraint'});
+            return;
+        }
 
         this.logger.error(`Unhandled database error: ${exception.message}`, exception.stack);
         sendError(response, request, {statusCode: HttpStatus.INTERNAL_SERVER_ERROR, error: 'Internal Server Error', message: 'Internal server error'});

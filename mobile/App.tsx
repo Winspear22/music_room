@@ -14,6 +14,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { apiRequest, authRequest, DEFAULT_API_URL, type TokenPair } from './src/api/client';
+import { UUID_RE } from './src/api/friends';
 import { handleWebOAuthCallback } from './src/api/oauth';
 import {
     clearTokens,
@@ -24,11 +25,13 @@ import {
     type StoredTokens,
 } from './src/api/storage';
 import { SimpleButton } from './src/components/SimpleButton';
+import { FriendsScreen } from './src/screens/FriendsScreen';
 import { HomeScreen, WipSection } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen';
+import { UserProfileScreen } from './src/screens/UserProfileScreen';
 import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
 import { styles } from './src/styles/styles';
 
@@ -37,6 +40,7 @@ export type Screen =
     | 'rooms'
     | 'playlists'
     | 'friends'
+    | 'userProfile'
     | 'login'
     | 'register'
     | 'verify'
@@ -48,6 +52,7 @@ const SCREEN_PATHS: Record<Screen, string> = {
     rooms: '/rooms',
     playlists: '/playlists',
     friends: '/friends',
+    userProfile: '/friends',
     login: '/login',
     register: '/register',
     verify: '/verify-email',
@@ -63,9 +68,20 @@ const APP_TABS: Array<{ id: Screen; label: string; icon: string }> = [
     { id: 'profile', label: 'Profil', icon: '●' },
 ];
 
+function parseUserProfilePath(pathname: string): string | null
+{
+    const clean = pathname.replace(/\/+$/, '');
+    const match = /^\/users\/([^/]+)$/.exec(clean);
+    if (match && UUID_RE.test(match[1]))
+        return match[1];
+    return null;
+}
+
 function pathToScreen(pathname: string): Screen
 {
     const clean = pathname.replace(/\/+$/, '') || '/';
+    if (parseUserProfilePath(clean))
+        return 'userProfile';
     if (clean === '/rooms')
         return 'rooms';
     if (clean === '/playlists')
@@ -85,11 +101,18 @@ function pathToScreen(pathname: string): Screen
     return 'home';
 }
 
-function syncWebUrl(next: Screen, replace = false): void
+function isProtectedScreen(target: Screen): boolean
+{
+    return target === 'profile' || target === 'friends' || target === 'userProfile';
+}
+
+function syncWebUrl(next: Screen, replace = false, viewedUserId: string | null = null): void
 {
     if (Platform.OS !== 'web')
         return;
-    const target = SCREEN_PATHS[next];
+    let target = SCREEN_PATHS[next];
+    if (next === 'userProfile' && viewedUserId && UUID_RE.test(viewedUserId))
+        target = `/users/${encodeURIComponent(viewedUserId)}`;
     if (window.location.pathname === target && window.location.search === '')
         return;
     if (replace)
@@ -106,6 +129,7 @@ export default function App()
     const isCompact = Platform.OS !== 'web' || width < 640;
 
     const [screen, setScreen] = useState<Screen>('home');
+    const [viewedUserId, setViewedUserId] = useState<string | null>(null);
     const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
     const [pendingEmail, setPendingEmail] = useState('');
     const [pendingToken, setPendingToken] = useState('');
@@ -122,10 +146,11 @@ export default function App()
         setTokens(next);
     }
 
-    function navigate(next: Screen, replace = false)
+    function navigate(next: Screen, replace = false, nextUserId: string | null = null)
     {
+        setViewedUserId(nextUserId);
         setScreen(next);
-        syncWebUrl(next, replace);
+        syncWebUrl(next, replace, nextUserId);
     }
 
     function goTo(next: Screen)
@@ -133,7 +158,28 @@ export default function App()
         setFlashError('');
         setFlashNotice('');
         setPendingToken('');
+        if (isProtectedScreen(next) && !tokensRef.current)
+        {
+            navigate('login');
+            return;
+        }
         navigate(next);
+    }
+
+    function handleViewUser(userId: string)
+    {
+        if (!UUID_RE.test(userId))
+            return;
+        setFlashError('');
+        setFlashNotice('');
+        navigate('userProfile', false, userId);
+    }
+
+    function handleBackFromUserProfile(notice?: string)
+    {
+        setFlashError('');
+        setFlashNotice(notice ?? '');
+        navigate('friends');
     }
 
     // Boutons Précédent / Suivant du navigateur Web
@@ -146,11 +192,12 @@ export default function App()
             setFlashError('');
             setFlashNotice('');
             const requested = pathToScreen(window.location.pathname);
-            if (requested === 'profile' && !tokensRef.current)
+            if (isProtectedScreen(requested) && !tokensRef.current)
             {
                 navigate('login', true);
                 return;
             }
+            setViewedUserId(parseUserProfilePath(window.location.pathname));
             setScreen(requested);
         }
         window.addEventListener('popstate', handlePopState);
@@ -214,10 +261,10 @@ export default function App()
                 if (Platform.OS === 'web')
                 {
                     const requested = pathToScreen(window.location.pathname);
-                    if (requested === 'profile' && !savedTokens)
+                    if (isProtectedScreen(requested) && !savedTokens)
                         navigate('login', true);
                     else
-                        navigate(requested, true);
+                        navigate(requested, true, parseUserProfilePath(window.location.pathname));
                 }
             }
             catch (err)
@@ -438,14 +485,33 @@ export default function App()
             );
         }
 
-        if (screen === 'friends')
+        if (screen === 'friends' && tokens)
         {
             return (
                 <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
-                    <WipSection
-                        title="Amis & Délégation (V.1 / V.2.2)"
-                        description="Ici tu pourras ajouter des amis, voir leurs profils filtrés selon votre relation et déléguer le contrôle musical."
-                        onGoHome={() => goTo('home')}
+                    <FriendsScreen
+                        apiUrl={apiUrl}
+                        tokens={tokens}
+                        initialNotice={flashNotice}
+                        onTokensRefreshed={handleTokensRefreshed}
+                        onSessionExpired={handleSessionExpired}
+                        onViewUser={handleViewUser}
+                    />
+                </ScrollView>
+            );
+        }
+
+        if (screen === 'userProfile' && tokens && viewedUserId)
+        {
+            return (
+                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                    <UserProfileScreen
+                        apiUrl={apiUrl}
+                        userId={viewedUserId}
+                        tokens={tokens}
+                        onTokensRefreshed={handleTokensRefreshed}
+                        onSessionExpired={handleSessionExpired}
+                        onBack={handleBackFromUserProfile}
                     />
                 </ScrollView>
             );

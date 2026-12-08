@@ -6,23 +6,25 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/03 03:56:16 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/03 06:07:53 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 05:18:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 import {
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  Param,
-  ParseUUIDPipe,
-  Patch,
-  Post,
+    Controller,
+    Delete,
+    Get,
+    Header,
+    HttpCode,
+    HttpStatus,
+    Param,
+    ParseUUIDPipe,
+    Patch,
+    Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type AuthUser, CurrentUser } from '../common/decorators/current-user.decorator.js';
+import { RateLimit } from '../common/decorators/rate-limit.decorator.js';
 import { FriendsService } from './friends.service.js';
 
 @ApiTags('Friends')
@@ -31,56 +33,87 @@ import { FriendsService } from './friends.service.js';
 export class FriendsController
 {
     constructor(private readonly friendsService: FriendsService) {}
-    
+
     @Get()
+    @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'List accepted friends of current user' })
     list(@CurrentUser() user: AuthUser)
     {
         return this.friendsService.listFriends(user.id);
     }
 
+    @Get('requests/incoming')
+    @Header('Cache-Control', 'no-store')
+    @ApiOperation({ summary: 'List incoming pending friend requests' })
+    listIncoming(@CurrentUser() user: AuthUser)
+    {
+        return this.friendsService.listIncomingRequests(user.id);
+    }
+
+    @Get('requests/outgoing')
+    @Header('Cache-Control', 'no-store')
+    @ApiOperation({ summary: 'List outgoing pending friend requests' })
+    listOutgoing(@CurrentUser() user: AuthUser)
+    {
+        return this.friendsService.listOutgoingRequests(user.id);
+    }
+
+    @Get('blocked')
+    @Header('Cache-Control', 'no-store')
+    @ApiOperation({ summary: 'List users blocked by current user' })
+    listBlocked(@CurrentUser() user: AuthUser)
+    {
+        return this.friendsService.listBlockedUsers(user.id);
+    }
+
     @Post('requests/:userId')
-    @ApiOperation({ summary: 'Send a friend request'})
+    @RateLimit(15, 60)
+    @ApiOperation({ summary: 'Send a friend request (auto-accepts if reciprocal)' })
     sendRequest(@CurrentUser() user: AuthUser, @Param('userId', ParseUUIDPipe) userId: string)
     {
         return this.friendsService.sendRequest(user.id, userId);
     }
 
     @Patch('requests/:id/accept')
-    @ApiOperation({ summary: 'Accept a friend request'})
+    @RateLimit(30, 60)
+    @ApiOperation({ summary: 'Accept a received friend request' })
     acceptRequest(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string)
     {
         return this.friendsService.acceptRequest(id, user.id);
     }
 
     @Patch('requests/:id/reject')
-    @ApiOperation({ summary: 'Reject a friend request'})
+    @RateLimit(30, 60)
+    @ApiOperation({ summary: 'Reject a received friend request (starts 24h cooldown)' })
     rejectRequest(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string)
     {
         return this.friendsService.rejectRequest(id, user.id);
     }
 
-    @Delete(':userId')
-    @HttpCode(HttpStatus.NO_CONTENT) // NO CONTENT car l'erreur 204 signifie que la requete a été traitée avec succès mais aucune information n'est retournée (on renvoie void)
-    @ApiOperation({ summary: 'Unfriend user'})
-    remove(@CurrentUser() user: AuthUser, @Param('userId', ParseUUIDPipe) userId: string)
-    {
-        return this.friendsService.removeFriend(user.id, userId);
-    }
-
     @Post('block/:userId')
-    @HttpCode(HttpStatus.NO_CONTENT) 
-    @ApiOperation({ summary: 'Block a user' })
+    @RateLimit(20, 60)
+    @HttpCode(HttpStatus.NO_CONTENT)
+    @ApiOperation({ summary: 'Block a user independently' })
     blockUser(@CurrentUser() user: AuthUser, @Param('userId', ParseUUIDPipe) userId: string)
     {
         return this.friendsService.blockUser(user.id, userId);
     }
 
     @Delete('block/:userId')
+    @RateLimit(20, 60)
     @HttpCode(HttpStatus.NO_CONTENT)
-    @ApiOperation({ summary: 'Unblock a user' })
+    @ApiOperation({ summary: 'Unblock a user you previously blocked' })
     unblockUser(@CurrentUser() user: AuthUser, @Param('userId', ParseUUIDPipe) userId: string)
     {
         return this.friendsService.unblockUser(user.id, userId);
+    }
+
+    @Delete(':userId')
+    @RateLimit(30, 60)
+    @HttpCode(HttpStatus.NO_CONTENT)
+    @ApiOperation({ summary: 'Unfriend user or cancel your own pending request' })
+    remove(@CurrentUser() user: AuthUser, @Param('userId', ParseUUIDPipe) userId: string)
+    {
+        return this.friendsService.removeFriend(user.id, userId);
     }
 }
