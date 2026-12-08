@@ -24,10 +24,12 @@ export interface OAuthProfile
     avatarUrl: string | null;
 }
 
+export type OAuthFlowMode = 'login' | 'link';
+
 // Contrat commun que doivent implémenter GoogleService, FacebookService et FortyTwoService
 export interface OAuthProviderStrategy
 {
     readonly provider: OAuthProvider;
-    getAuthorizationUrl(state: string): string;
+    getAuthorizationUrl(state: string, mode?: OAuthFlowMode): string;
     exchangeCodeForProfile(code: string): Promise<OAuthProfile>;
 }

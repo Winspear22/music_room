@@ -6,17 +6,40 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:45:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:45:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 07:00:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
-import { apiRequest, authRequest, normalizeBaseUrl, type TokenPair } from './client';
-import { consumePkceVerifier, savePkceVerifier } from './storage';
+import { ApiError, apiRequest, authRequest, normalizeBaseUrl, type TokenPair } from './client';
+import {
+    consumePendingLinkProvider,
+    consumePkceVerifier,
+    savePendingLinkProvider,
+    savePkceVerifier,
+} from './storage';
 
 export type OAuthProvider = 'google' | 'facebook' | '42';
+
+export type LinkIssueReason =
+    | 'already_linked_other'
+    | 'already_linked_self'
+    | 'wrong_account'
+    | 'access_denied'
+    | 'expired'
+    | 'unauthorized'
+    | 'unavailable'
+    | 'generic';
+
+export interface OAuthLinkIssue
+{
+    provider: OAuthProvider | null;
+    reason: LinkIssueReason;
+    title: string;
+    message: string;
+}
 
 const MOBILE_REDIRECT_URL = 'musicroom://auth/callback';
 
@@ -26,6 +49,17 @@ const TRUSTED_OAUTH_HOSTS: Record<OAuthProvider, string> = {
     facebook: 'www.facebook.com',
     42: 'api.intra.42.fr',
 };
+
+const PROVIDER_LABELS: Record<OAuthProvider, string> = {
+    google: 'Google',
+    facebook: 'Facebook',
+    42: 'Intra 42',
+};
+
+export function formatProviderLabel(provider: OAuthProvider): string
+{
+    return PROVIDER_LABELS[provider];
+}
 
 function assertTrustedOAuthUrl(rawUrl: string, provider: OAuthProvider): string
 {
@@ -61,6 +95,146 @@ export interface PkcePair
 export function formatOAuthError(code: string): string
 {
     return ERROR_LABELS[code] ?? 'Erreur lors de l authentification OAuth.';
+}
+
+export function formatUnlinkError(raw: string, label: string): string
+{
+    const lower = raw.toLowerCase();
+    if (lower.includes('only login method'))
+        return `Impossible de délier ${label} : c'est ton seul moyen de connexion. Lie d'abord un autre compte (Google, Facebook ou Intra 42) ou définis un mot de passe.`;
+    if (lower.includes('account linked'))
+        return `Aucun compte ${label} n'est actuellement lié à ton profil.`;
+    return raw;
+}
+
+function providerTag(provider: OAuthProvider | null): string
+{
+    if (!provider)
+        return 'externe';
+    return formatProviderLabel(provider);
+}
+
+// Distingue un OTC expiré (401 de consumePending) d'une vraie session JWT expirée
+export function isOAuthCodeExpiredError(err: unknown): boolean
+{
+    if (!(err instanceof ApiError) || err.status !== 401)
+        return false;
+    const lower = err.message.toLowerCase();
+    return lower.includes('exchange code') || lower.includes('code_verifier');
+}
+
+export function isSessionExpiredError(err: unknown): boolean
+{
+    if (!(err instanceof ApiError) || err.status !== 401)
+        return false;
+    return !isOAuthCodeExpiredError(err);
+}
+
+export function buildLinkIssueFromCode(code: string, provider: OAuthProvider | null): OAuthLinkIssue
+{
+    const label = providerTag(provider);
+    if (code === 'access_denied')
+    {
+        return {
+            provider,
+            reason: 'access_denied',
+            title: `Liaison ${label} annulée`,
+            message: `Tu as annulé l'autorisation sur ${label}. Aucun changement n'a été fait sur ton compte.`,
+        };
+    }
+    if (code === 'expired')
+    {
+        return {
+            provider,
+            reason: 'expired',
+            title: 'Demande de liaison expirée',
+            message: 'Le code de confirmation a expiré (60 s max) ou a déjà été utilisé. Choisis simplement un compte ci-dessous pour réessayer.',
+        };
+    }
+    if (code === 'conflict')
+    {
+        return {
+            provider,
+            reason: 'already_linked_other',
+            title: `Ce compte ${label} est déjà utilisé`,
+            message: `Ce compte ${label} est déjà associé à un autre compte Music Room. Par sécurité, deux comptes distincts ne peuvent pas être fusionnés automatiquement.`,
+        };
+    }
+    if (code === 'unauthorized')
+    {
+        return {
+            provider,
+            reason: 'unauthorized',
+            title: `Autorisation ${label} refusée`,
+            message: `${label} a refusé l'authentification ou l'adresse email de ce compte n'est pas vérifiée.`,
+        };
+    }
+    if (code === 'unavailable')
+    {
+        return {
+            provider,
+            reason: 'unavailable',
+            title: `${label} non configuré`,
+            message: `Les clés API ${label} ne sont pas encore configurées côté serveur (.env).`,
+        };
+    }
+    return {
+        provider,
+        reason: 'generic',
+        title: `Impossible de lier ${label}`,
+        message: 'La demande de liaison n a pas pu aboutir. Réessaie avec le compte souhaité.',
+    };
+}
+
+export function buildLinkIssueFromError(err: unknown, provider: OAuthProvider | null): OAuthLinkIssue
+{
+    const label = providerTag(provider);
+    if (isOAuthCodeExpiredError(err))
+        return buildLinkIssueFromCode('expired', provider);
+
+    if (err instanceof ApiError)
+    {
+        const lower = err.message.toLowerCase();
+        if (err.status === 409 && lower.includes('already linked to another user'))
+        {
+            return {
+                provider,
+                reason: 'already_linked_other',
+                title: `Ce compte ${label} est déjà utilisé`,
+                message: `Ce compte ${label} est déjà associé à un autre compte Music Room. Par sécurité, deux comptes distincts ne peuvent pas être fusionnés automatiquement.`,
+            };
+        }
+        if (err.status === 409 && lower.includes('already have a'))
+        {
+            return {
+                provider,
+                reason: 'already_linked_self',
+                title: `Un compte ${label} est déjà lié`,
+                message: `Ton profil possède déjà un compte ${label} lié. Délie-le d'abord si tu veux le remplacer par un autre.`,
+            };
+        }
+        if (err.status === 403)
+        {
+            return {
+                provider,
+                reason: 'wrong_account',
+                title: 'Demande de liaison refusée',
+                message: 'Cette demande de liaison appartient à une autre session. Relance-la depuis ton compte actuel.',
+            };
+        }
+        if (err.status === 503)
+            return buildLinkIssueFromCode('unavailable', provider);
+    }
+
+    let message = `Impossible de lier ton compte ${label}. Réessaie avec le compte souhaité.`;
+    if (err instanceof Error && err.message.trim())
+        message = err.message;
+    return {
+        provider,
+        reason: 'generic',
+        title: `Impossible de lier ${label}`,
+        message,
+    };
 }
 
 function toBase64Url(base64: string): string
@@ -129,13 +303,20 @@ export async function startOAuthLogin(
     return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
 }
 
+export interface MobileLinkResult
+{
+    linked?: OAuthProvider;
+    issue?: OAuthLinkIssue;
+    cancelled?: boolean;
+}
+
 // Lance la liaison d'un provider sur le compte déjà connecté (anti Link-CSRF via confirm-link)
 export async function startOAuthLink(
     apiUrl: string,
     provider: OAuthProvider,
     tokens: TokenPair,
     onTokensRefreshed: (next: TokenPair) => Promise<void>,
-): Promise<OAuthProvider | null>
+): Promise<MobileLinkResult | null>
 {
     const pkce = await createPkcePair();
     let activeTokens = tokens;
@@ -162,28 +343,38 @@ export async function startOAuthLink(
     if (Platform.OS === 'web')
     {
         await savePkceVerifier(pkce.verifier);
+        await savePendingLinkProvider(provider);
         window.location.assign(safeAuthUrl);
         return null;
     }
 
     const result = await WebBrowser.openAuthSessionAsync(safeAuthUrl, MOBILE_REDIRECT_URL);
     if (result.type !== 'success')
-        return null;
+        return { cancelled: true };
 
     const { otc, error } = parseCallbackParams(result.url);
     if (error)
-        throw new Error(formatOAuthError(error));
+        return { issue: buildLinkIssueFromCode(error, provider) };
     if (!otc)
-        throw new Error('Code de liaison OAuth manquant.');
+        return { issue: buildLinkIssueFromCode('expired', provider) };
 
-    const confirmed = await authRequest<{ linked: OAuthProvider }>(
-        apiUrl,
-        '/auth/oauth/confirm-link',
-        activeTokens,
-        trackRefresh,
-        { method: 'POST', body: { otc, codeVerifier: pkce.verifier } },
-    );
-    return confirmed.linked;
+    try
+    {
+        const confirmed = await authRequest<{ linked: OAuthProvider }>(
+            apiUrl,
+            '/auth/oauth/confirm-link',
+            activeTokens,
+            trackRefresh,
+            { method: 'POST', body: { otc, codeVerifier: pkce.verifier } },
+        );
+        return { linked: confirmed.linked };
+    }
+    catch (err)
+    {
+        if (isSessionExpiredError(err))
+            throw err;
+        return { issue: buildLinkIssueFromError(err, provider) };
+    }
 }
 
 export async function getLinkedProviders(
@@ -217,6 +408,8 @@ export interface WebCallbackOutcome
 {
     tokens?: TokenPair;
     linkedProvider?: OAuthProvider;
+    linkIssue?: OAuthLinkIssue;
+    sessionExpired?: boolean;
     error?: string;
 }
 
@@ -245,28 +438,57 @@ export async function handleWebOAuthCallback(
     window.history.replaceState({}, '', '/');
 
     const verifier = await consumePkceVerifier();
-    if (error)
-        return { error: formatOAuthError(error) };
-    if (!otc || !verifier)
-        return { error: 'Session OAuth expirée ou invalide. Réessaie.' };
+    const pendingProvider = await consumePendingLinkProvider();
 
     if (mode === 'link')
     {
         if (!existingTokens)
             return { error: 'Connecte-toi d abord pour confirmer la liaison.' };
-        const res = await authRequest<{ linked: OAuthProvider }>(
-            apiUrl,
-            '/auth/oauth/confirm-link',
-            existingTokens,
-            onTokensRefreshed,
-            { method: 'POST', body: { otc, codeVerifier: verifier } },
-        );
-        return { linkedProvider: res.linked };
+        if (error)
+            return { linkIssue: buildLinkIssueFromCode(error, pendingProvider) };
+        if (!otc || !verifier)
+            return { linkIssue: buildLinkIssueFromCode('expired', pendingProvider) };
+        try
+        {
+            const res = await authRequest<{ linked: OAuthProvider }>(
+                apiUrl,
+                '/auth/oauth/confirm-link',
+                existingTokens,
+                onTokensRefreshed,
+                { method: 'POST', body: { otc, codeVerifier: verifier } },
+            );
+            return { linkedProvider: res.linked };
+        }
+        catch (err)
+        {
+            if (isSessionExpiredError(err))
+            {
+                return {
+                    sessionExpired: true,
+                    error: 'Ta session a expiré. Reconnecte-toi pour lier ce compte.',
+                };
+            }
+            return { linkIssue: buildLinkIssueFromError(err, pendingProvider) };
+        }
     }
 
-    const res = await apiRequest<TokenPair>(apiUrl, '/auth/oauth/exchange', {
-        method: 'POST',
-        body: { otc, codeVerifier: verifier },
-    });
-    return { tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken } };
+    if (error)
+        return { error: formatOAuthError(error) };
+    if (!otc || !verifier)
+        return { error: 'Session OAuth expirée ou invalide. Réessaie.' };
+
+    try
+    {
+        const res = await apiRequest<TokenPair>(apiUrl, '/auth/oauth/exchange', {
+            method: 'POST',
+            body: { otc, codeVerifier: verifier },
+        });
+        return { tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken } };
+    }
+    catch (err)
+    {
+        if (err instanceof Error && err.message.trim())
+            return { error: err.message };
+        return { error: 'Erreur lors de la connexion OAuth. Réessaie.' };
+    }
 }

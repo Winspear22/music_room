@@ -1,4 +1,9 @@
-import { ClassSerializerInterceptor, Module } from '@nestjs/common';
+import {
+  ClassSerializerInterceptor,
+  type MiddlewareConsumer,
+  Module,
+  type NestModule,
+} from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AppController } from './app.controller.js';
@@ -8,6 +13,7 @@ import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { DatabaseExceptionFilter } from './common/filters/database-exception.filter.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 import { UnknownExceptionFilter } from './common/filters/unknown-exception.filter.js';
+import { ClientLogMiddleware } from './common/middleware/client-log.middleware.js';
 import authConfig from './config/auth.config.js';
 import databaseConfig from './config/database.config.js';
 import { envValidationSchema } from './config/env.validation.js';
@@ -44,4 +50,10 @@ import oauthConfig from './config/oauth.config.js';
   { provide: APP_FILTER, useClass: HttpExceptionFilter },
   { provide: APP_FILTER, useClass: DatabaseExceptionFilter },], //APP_FILTER : "applique ce filtrer à toute l'appli"
 })
-export class AppModule {}
+export class AppModule implements NestModule
+{
+    configure(consumer: MiddlewareConsumer): void
+    {
+        consumer.apply(ClientLogMiddleware).forRoutes('*path');
+    }
+}

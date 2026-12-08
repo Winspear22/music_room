@@ -117,7 +117,7 @@ export class OAuthService
     {
         const strategy = this.getStrategy(provider);
         const state = randomBytes(24).toString('hex');
-        const url = strategy.getAuthorizationUrl(state);
+        const url = strategy.getAuthorizationUrl(state, payload.mode);
 
         if (typeof codeChallenge !== 'string' || !CODE_CHALLENGE_RE.test(codeChallenge))
             throw new BadRequestException('Missing or invalid code_challenge (PKCE S256, base64url, 43 chars)');

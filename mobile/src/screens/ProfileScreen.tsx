@@ -15,7 +15,12 @@ import { Image, Text, View } from 'react-native';
 import { ApiError, authRequest, isHttpUrl, type TokenPair } from '../api/client';
 import { confirmAction } from '../api/confirm';
 import {
+    buildLinkIssueFromError,
+    formatProviderLabel,
+    formatUnlinkError,
     getLinkedProviders,
+    isSessionExpiredError,
+    type OAuthLinkIssue,
     type OAuthProvider,
     startOAuthLink,
     unlinkOAuthProvider,
@@ -75,6 +80,7 @@ interface ProfileScreenProps
     onLogoutAll: () => Promise<void>;
     onSessionExpired: () => Promise<void>;
     onGoReset: (email: string) => void;
+    onLinkIssue: (issue: OAuthLinkIssue) => void;
 }
 
 const PROVIDERS: Array<{ id: OAuthProvider; name: string; desc: string }> = [
@@ -134,6 +140,7 @@ export function ProfileScreen({
     onLogoutAll,
     onSessionExpired,
     onGoReset,
+    onLinkIssue,
 }: ProfileScreenProps)
 {
     const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -237,29 +244,32 @@ export function ProfileScreen({
         setSuccess('');
         try
         {
-            const linked = await startOAuthLink(apiUrl, provider, tokens, onTokensRefreshed);
-            if (linked)
+            const result = await startOAuthLink(apiUrl, provider, tokens, onTokensRefreshed);
+            if (!result || result.cancelled)
+                return;
+            if (result.linked)
             {
+                const linkedProvider = result.linked;
                 setLinkedProviders((prev) =>
                 {
-                    if (prev.includes(linked))
+                    if (prev.includes(linkedProvider))
                         return prev;
-                    return [...prev, linked];
+                    return [...prev, linkedProvider];
                 });
-                setSuccess(`Compte ${linked} lié avec succès !`);
+                setSuccess(`Compte ${formatProviderLabel(linkedProvider)} lié avec succès !`);
+                return;
             }
+            if (result.issue)
+                onLinkIssue(result.issue);
         }
         catch (err)
         {
-            if (err instanceof ApiError && err.status === 401)
+            if (isSessionExpiredError(err))
             {
                 await onSessionExpired();
                 return;
             }
-            if (err instanceof Error)
-                setError(err.message);
-            else
-                setError(`Impossible de lier ${provider}`);
+            onLinkIssue(buildLinkIssueFromError(err, provider));
         }
         finally
         {
@@ -293,7 +303,7 @@ export function ProfileScreen({
                 return;
             }
             if (err instanceof Error)
-                setError(err.message);
+                setError(formatUnlinkError(err.message, label));
             else
                 setError(`Impossible de délier ${label}`);
         }

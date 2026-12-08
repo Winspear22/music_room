@@ -15,7 +15,12 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { apiRequest, authRequest, DEFAULT_API_URL, type TokenPair } from './src/api/client';
 import { UUID_RE } from './src/api/friends';
-import { handleWebOAuthCallback } from './src/api/oauth';
+import {
+    formatProviderLabel,
+    handleWebOAuthCallback,
+    type OAuthLinkIssue,
+    type OAuthProvider,
+} from './src/api/oauth';
 import {
     clearTokens,
     loadApiUrl,
@@ -27,6 +32,7 @@ import {
 import { SimpleButton } from './src/components/SimpleButton';
 import { FriendsScreen } from './src/screens/FriendsScreen';
 import { HomeScreen, WipSection } from './src/screens/HomeScreen';
+import { LinkAccountScreen } from './src/screens/LinkAccountScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
@@ -45,7 +51,8 @@ export type Screen =
     | 'register'
     | 'verify'
     | 'reset'
-    | 'profile';
+    | 'profile'
+    | 'linkAccount';
 
 const SCREEN_PATHS: Record<Screen, string> = {
     home: '/',
@@ -58,6 +65,7 @@ const SCREEN_PATHS: Record<Screen, string> = {
     verify: '/verify-email',
     reset: '/reset-password',
     profile: '/profile',
+    linkAccount: '/profile/link',
 };
 
 const APP_TABS: Array<{ id: Screen; label: string; icon: string }> = [
@@ -96,6 +104,8 @@ function pathToScreen(pathname: string): Screen
         return 'verify';
     if (clean === '/reset-password')
         return 'reset';
+    if (clean === '/profile/link')
+        return 'linkAccount';
     if (clean === '/profile')
         return 'profile';
     return 'home';
@@ -103,7 +113,17 @@ function pathToScreen(pathname: string): Screen
 
 function isProtectedScreen(target: Screen): boolean
 {
-    return target === 'profile' || target === 'friends' || target === 'userProfile';
+    return (
+        target === 'profile'
+        || target === 'linkAccount'
+        || target === 'friends'
+        || target === 'userProfile'
+    );
+}
+
+function isGuestOnlyScreen(target: Screen): boolean
+{
+    return target === 'login' || target === 'register';
 }
 
 function syncWebUrl(next: Screen, replace = false, viewedUserId: string | null = null): void
@@ -138,11 +158,15 @@ export default function App()
     tokensRef.current = tokens;
     const [flashNotice, setFlashNotice] = useState('');
     const [flashError, setFlashError] = useState('');
+    const [linkIssue, setLinkIssue] = useState<OAuthLinkIssue | null>(null);
+    const linkIssueRef = useRef<OAuthLinkIssue | null>(null);
+    linkIssueRef.current = linkIssue;
     const [booting, setBooting] = useState(true);
 
     async function handleTokensRefreshed(next: TokenPair)
     {
         await saveTokens(next);
+        tokensRef.current = next;
         setTokens(next);
     }
 
@@ -158,12 +182,34 @@ export default function App()
         setFlashError('');
         setFlashNotice('');
         setPendingToken('');
+        setLinkIssue(null);
         if (isProtectedScreen(next) && !tokensRef.current)
         {
             navigate('login');
             return;
         }
+        if (isGuestOnlyScreen(next) && tokensRef.current)
+        {
+            navigate('profile');
+            return;
+        }
         navigate(next);
+    }
+
+    function handleLinkIssue(issue: OAuthLinkIssue)
+    {
+        setFlashError('');
+        setFlashNotice('');
+        setLinkIssue(issue);
+        navigate('linkAccount');
+    }
+
+    function handleLinkedFromIssueScreen(provider: OAuthProvider)
+    {
+        setLinkIssue(null);
+        setFlashError('');
+        setFlashNotice(`Compte ${formatProviderLabel(provider)} lié avec succès !`);
+        navigate('profile', true);
     }
 
     function handleViewUser(userId: string)
@@ -197,6 +243,16 @@ export default function App()
                 navigate('login', true);
                 return;
             }
+            if (isGuestOnlyScreen(requested) && tokensRef.current)
+            {
+                navigate('profile', true);
+                return;
+            }
+            if (requested === 'linkAccount' && !linkIssueRef.current)
+            {
+                navigate('profile', true);
+                return;
+            }
             setViewedUserId(parseUserProfilePath(window.location.pathname));
             setScreen(requested);
         }
@@ -208,11 +264,12 @@ export default function App()
     {
         async function restoreSession()
         {
+            let savedTokens: StoredTokens | null = null;
             try
             {
                 const activeUrl = (await loadApiUrl()) ?? DEFAULT_API_URL;
                 setApiUrl(activeUrl);
-                const savedTokens = await loadTokens();
+                savedTokens = await loadTokens();
                 if (savedTokens)
                     setTokens(savedTokens);
 
@@ -235,6 +292,20 @@ export default function App()
                     savedTokens,
                     handleTokensRefreshed,
                 );
+                if (outcome?.sessionExpired)
+                {
+                    await clearTokens();
+                    setTokens(null);
+                    setFlashError(outcome.error ?? 'Ta session a expiré. Reconnecte-toi.');
+                    navigate('login', true);
+                    return;
+                }
+                if (outcome?.linkIssue && savedTokens)
+                {
+                    setLinkIssue(outcome.linkIssue);
+                    navigate('linkAccount', true);
+                    return;
+                }
                 if (outcome?.error)
                 {
                     setFlashError(outcome.error);
@@ -253,7 +324,7 @@ export default function App()
                 }
                 if (outcome?.linkedProvider)
                 {
-                    setFlashNotice(`Compte ${outcome.linkedProvider} lié avec succès !`);
+                    setFlashNotice(`Compte ${formatProviderLabel(outcome.linkedProvider)} lié avec succès !`);
                     navigate('profile', true);
                     return;
                 }
@@ -263,6 +334,10 @@ export default function App()
                     const requested = pathToScreen(window.location.pathname);
                     if (isProtectedScreen(requested) && !savedTokens)
                         navigate('login', true);
+                    else if (isGuestOnlyScreen(requested) && savedTokens)
+                        navigate('profile', true);
+                    else if (requested === 'linkAccount')
+                        navigate('profile', true);
                     else
                         navigate(requested, true, parseUserProfilePath(window.location.pathname));
                 }
@@ -273,7 +348,10 @@ export default function App()
                     setFlashError(err.message);
                 else
                     setFlashError('Erreur lors du chargement de la session.');
-                navigate('login', true);
+                if (savedTokens)
+                    navigate('profile', true);
+                else
+                    navigate('login', true);
             }
             finally
             {
@@ -312,6 +390,7 @@ export default function App()
     async function handlePasswordResetDone()
     {
         await clearTokens();
+        tokensRef.current = null;
         setTokens(null);
     }
 
@@ -328,6 +407,7 @@ export default function App()
     async function handleLoginSuccess(nextTokens: StoredTokens)
     {
         await saveTokens(nextTokens);
+        tokensRef.current = nextTokens;
         setTokens(nextTokens);
         goTo('home');
     }
@@ -335,6 +415,7 @@ export default function App()
     async function handleSessionExpired()
     {
         await clearTokens();
+        tokensRef.current = null;
         setTokens(null);
         goTo('login');
     }
@@ -388,13 +469,19 @@ export default function App()
             }
             return (
                 <View style={styles.navActions}>
-                    {APP_TABS.map((tab) => (
-                        <Pressable key={tab.id} onPress={() => goTo(tab.id)}>
-                            <Text style={[styles.navLink, screen === tab.id && styles.navLinkActive]}>
-                                {tab.label}
-                            </Text>
-                        </Pressable>
-                    ))}
+                    {APP_TABS.map((tab) =>
+                    {
+                        const active = screen === tab.id
+                            || (tab.id === 'profile' && screen === 'linkAccount')
+                            || (tab.id === 'friends' && screen === 'userProfile');
+                        return (
+                            <Pressable key={tab.id} onPress={() => goTo(tab.id)}>
+                                <Text style={[styles.navLink, active && styles.navLinkActive]}>
+                                    {tab.label}
+                                </Text>
+                            </Pressable>
+                        );
+                    })}
                     <SimpleButton title="Déconnexion" onPress={handleLogout} variant="outline" compact />
                 </View>
             );
@@ -421,7 +508,9 @@ export default function App()
             <View style={styles.tabBar}>
                 {APP_TABS.map((tab) =>
                 {
-                    const active = screen === tab.id;
+                    const active = screen === tab.id
+                        || (tab.id === 'profile' && screen === 'linkAccount')
+                        || (tab.id === 'friends' && screen === 'userProfile');
                     return (
                         <Pressable key={tab.id} style={styles.tabItem} onPress={() => goTo(tab.id)}>
                             <Text style={[styles.tabIcon, active && styles.tabActive]}>{tab.icon}</Text>
@@ -517,6 +606,24 @@ export default function App()
             );
         }
 
+        if (screen === 'linkAccount' && tokens && linkIssue)
+        {
+            return (
+                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                    <LinkAccountScreen
+                        apiUrl={apiUrl}
+                        tokens={tokens}
+                        initialIssue={linkIssue}
+                        onTokensRefreshed={handleTokensRefreshed}
+                        onSessionExpired={handleSessionExpired}
+                        onLinkedSuccess={handleLinkedFromIssueScreen}
+                        onSwitchAccount={handleLogout}
+                        onBackToProfile={() => goTo('profile')}
+                    />
+                </ScrollView>
+            );
+        }
+
         if (screen === 'profile' && tokens)
         {
             return (
@@ -530,6 +637,7 @@ export default function App()
                         onLogoutAll={handleLogoutAll}
                         onSessionExpired={handleSessionExpired}
                         onGoReset={handleOpenReset}
+                        onLinkIssue={handleLinkIssue}
                     />
                 </ScrollView>
             );

@@ -18,7 +18,7 @@ import {
 } from '@nestjs/common';
 import { type ConfigType } from '@nestjs/config';
 import oauthConfig from '../../config/oauth.config.js';
-import { type OAuthProfile, type OAuthProviderStrategy } from './oauth-provider.interface.js';
+import { type OAuthFlowMode, type OAuthProfile, type OAuthProviderStrategy } from './oauth-provider.interface.js';
 
 @Injectable()
 export class GoogleService implements OAuthProviderStrategy
@@ -38,7 +38,7 @@ export class GoogleService implements OAuthProviderStrategy
         return { clientId, clientSecret, callbackUrl };
     }
 
-    getAuthorizationUrl(state: string): string
+    getAuthorizationUrl(state: string, mode?: OAuthFlowMode): string
     {
         const { clientId, callbackUrl } = this.ensureConfigured();
         const params = new URLSearchParams({
@@ -48,6 +48,9 @@ export class GoogleService implements OAuthProviderStrategy
             scope: 'openid email profile',
             state,
         });
+        // En mode liaison, force le sélecteur de compte Gmail pour pouvoir choisir un autre compte facilement
+        if (mode === 'link')
+            params.set('prompt', 'select_account');
         return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
     }
 

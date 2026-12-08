@@ -23,6 +23,7 @@ const ACCESS_KEY = 'mr_access_token';
 const REFRESH_KEY = 'mr_refresh_token';
 const API_URL_KEY = 'mr_api_url';
 const PKCE_KEY = 'mr_pkce_verifier';
+const LINK_PROVIDER_KEY = 'mr_oauth_link_provider';
 
 async function setItem(key: string, value: string): Promise<void>
 {
@@ -134,6 +135,48 @@ export async function consumePkceVerifier(): Promise<string | null>
         const val = await SecureStore.getItemAsync(PKCE_KEY);
         await SecureStore.deleteItemAsync(PKCE_KEY);
         return val;
+    }
+    catch
+    {
+        return null;
+    }
+}
+
+export async function savePendingLinkProvider(provider: string): Promise<void>
+{
+    try
+    {
+        if (Platform.OS === 'web')
+        {
+            window.sessionStorage.setItem(LINK_PROVIDER_KEY, provider);
+            return;
+        }
+        await SecureStore.setItemAsync(LINK_PROVIDER_KEY, provider);
+    }
+    catch
+    {
+        // Ignore proprement : le provider est purement informatif pour l'UI d'erreur
+    }
+}
+
+export async function consumePendingLinkProvider(): Promise<'google' | 'facebook' | '42' | null>
+{
+    try
+    {
+        let raw: string | null = null;
+        if (Platform.OS === 'web')
+        {
+            raw = window.sessionStorage.getItem(LINK_PROVIDER_KEY);
+            window.sessionStorage.removeItem(LINK_PROVIDER_KEY);
+        }
+        else
+        {
+            raw = await SecureStore.getItemAsync(LINK_PROVIDER_KEY);
+            await SecureStore.deleteItemAsync(LINK_PROVIDER_KEY);
+        }
+        if (raw === 'google' || raw === 'facebook' || raw === '42')
+            return raw;
+        return null;
     }
     catch
     {

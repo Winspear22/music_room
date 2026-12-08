@@ -10,11 +10,43 @@
 /*                                                                            */
 /* ************************************************************************** */
 
+import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 
 export const DEFAULT_API_URL = 'http://localhost:3000/api/v1';
 const APP_VERSION = '1.0.0';
 const REQUEST_TIMEOUT_MS = 15_000;
+
+// Construit un nom d'appareil lisible pour les logs V.6 (ex: "samsung SM-S918B", "Apple iPhone 15")
+function resolveDeviceLabel(): string
+{
+    try
+    {
+        const brand = Device.brand?.trim() ?? '';
+        const model = Device.modelName?.trim() ?? '';
+        if (brand && model)
+        {
+            if (model.toLowerCase().startsWith(brand.toLowerCase()))
+                return model;
+            return `${brand} ${model}`;
+        }
+        if (model)
+            return model;
+        const osName = Device.osName?.trim() ?? '';
+        const osVersion = Device.osVersion?.trim() ?? '';
+        if (osName && osVersion)
+            return `${osName} ${osVersion}`;
+        if (osName)
+            return osName;
+    }
+    catch
+    {
+        // Fallback silencieux si les infos natives ne sont pas disponibles
+    }
+    return `${Platform.OS}-${String(Platform.Version)}`;
+}
+
+const DEVICE_LABEL = resolveDeviceLabel();
 
 export class ApiError extends Error
 {
@@ -100,7 +132,7 @@ export async function apiRequest<T>(
     const cleanBase = normalizeBaseUrl(baseUrl);
     const headers: Record<string, string> = {
         'X-App-Platform': Platform.OS,
-        'X-App-Device': `${Platform.OS}-${String(Platform.Version)}`,
+        'X-App-Device': DEVICE_LABEL,
         'X-App-Version': APP_VERSION,
     };
 

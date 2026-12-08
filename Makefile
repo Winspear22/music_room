@@ -87,12 +87,24 @@ db-revert:
 db-show:
 	$(COMPOSE) exec backend npm run migration:show
 
+# Injecte 6 faux utilisateurs + relations de test (idempotent, dev uniquement)
+db-seed:
+	$(COMPOSE) exec backend npm run db:seed
+
+# Supprime uniquement les faux utilisateurs de test (*@seed.musicroom.local)
+db-unseed:
+	$(COMPOSE) exec backend npm run db:unseed
+
 # Affiche et suit les logs Expo (mobile / web)
 mobile-logs:
 	$(COMPOSE) logs -f mobile
+
+# Vérifie les types TypeScript du frontend Expo
+mobile-tsc:
+	$(COMPOSE) exec mobile npx tsc --noEmit
 
 # Lance Expo en mode --tunnel avec QR code pour ton vrai téléphone Android/iOS
 mobile-tunnel:
 	$(COMPOSE) exec mobile npx expo start --tunnel --port 8082
 
-.PHONY: all up dev down stop logs ps shell db-shell redis-cli db-migrate db-revert db-show mobile-logs mobile-tunnel test lint build clean fclean re
+.PHONY: all up dev down stop logs ps shell db-shell redis-cli db-migrate db-revert db-show db-seed db-unseed mobile-logs mobile-tsc mobile-tunnel test lint build clean fclean re
