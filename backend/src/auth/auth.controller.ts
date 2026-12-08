@@ -10,11 +10,12 @@
 /*                                                                            */
 /* ************************************************************************** */
 
-import { Body, Controller, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
+import { Body, Controller, Header, HttpCode, HttpStatus, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { type AuthUser, CurrentUser } from '../common/decorators/current-user.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
+import { RateLimit } from '../common/decorators/rate-limit.decorator.js';
 import { ClassicAuthService } from './classic-auth.service.js';
 import { LoginDto, RefreshTokenDto } from './dto/login.dto.js';
 import { RegisterDTO } from './dto/register.dto.js';
@@ -34,6 +35,7 @@ export class AuthController
 
     @Public()
     @Post('register')
+    @RateLimit(10, 60)
     @ApiOperation({ summary: 'Register with email & password (sends verification mail)' })
     register(@Body() dto: RegisterDTO)
     {
@@ -42,6 +44,7 @@ export class AuthController
 
     @Public()
     @Post('verify-email')
+    @RateLimit(20, 60)
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Confirm email address with token received by mail' })
     verifyEmail(@Body() dto: VerifyMailDto)
@@ -51,7 +54,9 @@ export class AuthController
 
     @Public()
     @Post('login')
+    @RateLimit(15, 60)
     @HttpCode(HttpStatus.OK)
+    @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'Login with email & password -> Access JWT + Refresh Token' })
     login(@Body() dto: LoginDto, @Req() req: Request)
     {
@@ -63,7 +68,9 @@ export class AuthController
 
     @Public()
     @Post('refresh')
+    @RateLimit(30, 60)
     @HttpCode(HttpStatus.OK)
+    @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'Rotate refresh token and issue a fresh Access JWT' })
     refresh(@Body() dto: RefreshTokenDto, @Req() req: Request)
     {
@@ -93,6 +100,7 @@ export class AuthController
 
     @Public()
     @Post('resend-verification')
+    @RateLimit(5, 60)
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Resend verification email (anti-enumeration)' })
     resendVerification(@Body() dto: EmailOnlyDto)
@@ -102,6 +110,7 @@ export class AuthController
 
     @Public()
     @Post('forgot-password')
+    @RateLimit(5, 60)
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Request password reset email (anti-enumeration)' })
     forgotPassword(@Body() dto: EmailOnlyDto)
@@ -111,6 +120,7 @@ export class AuthController
 
     @Public()
     @Post('reset-password')
+    @RateLimit(10, 60)
     @HttpCode(HttpStatus.OK)
     @ApiOperation({ summary: 'Reset password using token and revoke all sessions' })
     resetPassword(@Body() dto: ResetPasswordDto)

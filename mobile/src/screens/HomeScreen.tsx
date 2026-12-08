@@ -6,13 +6,15 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:56:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:56:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
+
+type UpcomingTab = 'rooms' | 'playlists' | 'friends';
 
 interface HomeScreenProps
 {
@@ -20,12 +22,13 @@ interface HomeScreenProps
     onGoLogin: () => void;
     onGoRegister: () => void;
     onGoProfile: () => void;
+    onOpenTab: (tab: UpcomingTab) => void;
 }
 
-const UPCOMING_FEATURES = [
-    { title: 'Music Track Vote', desc: 'Salles musicales et votes en direct pour le prochain morceau' },
-    { title: 'Playlist Editor', desc: 'Édition collaborative de playlists en temps réel' },
-    { title: 'Control Delegation', desc: 'Partage du contrôle de lecture avec tes amis' },
+const UPCOMING_FEATURES: Array<{ tab: UpcomingTab; title: string; desc: string }> = [
+    { tab: 'rooms', title: 'Salles & Votes (V.2.1)', desc: 'Événements musicaux et votes en direct pour le prochain morceau' },
+    { tab: 'playlists', title: 'Playlists collaboratives (V.2.3)', desc: 'Édition multi-utilisateurs de playlists en temps réel' },
+    { tab: 'friends', title: 'Amis & Délégation (V.1 / V.2.2)', desc: 'Ajoute des amis, consulte leurs profils et partage le contrôle' },
 ];
 
 export function HomeScreen({
@@ -33,6 +36,7 @@ export function HomeScreen({
     onGoLogin,
     onGoRegister,
     onGoProfile,
+    onOpenTab,
 }: HomeScreenProps)
 {
     let heroTitle = 'Bienvenue sur Music Room';
@@ -72,14 +76,43 @@ export function HomeScreen({
                     Le cœur collaboratif de Music Room arrivera ici.
                 </Text>
                 {UPCOMING_FEATURES.map((item) => (
-                    <View key={item.title} style={styles.listRow}>
+                    <Pressable
+                        key={item.tab}
+                        style={styles.listRow}
+                        onPress={() => onOpenTab(item.tab)}
+                    >
                         <View style={styles.listRowText}>
                             <Text style={styles.listRowTitle}>{item.title}</Text>
                             <Text style={styles.listRowSub}>{item.desc}</Text>
                         </View>
-                        <Text style={styles.metaLink}>Bientôt</Text>
-                    </View>
+                        <Text style={styles.metaLink}>Bientôt →</Text>
+                    </Pressable>
                 ))}
+            </View>
+        </View>
+    );
+}
+
+interface WipSectionProps
+{
+    title: string;
+    description: string;
+    onGoHome: () => void;
+}
+
+export function WipSection({ title, description, onGoHome }: WipSectionProps)
+{
+    return (
+        <View style={styles.settingsWrap}>
+            <View style={styles.sectionCard}>
+                <View style={styles.badgeWip}>
+                    <Text style={styles.badgeWipText}>En travaux</Text>
+                </View>
+                <Text style={styles.title}>{title}</Text>
+                <Text style={styles.subtitle}>{description}</Text>
+                <View style={styles.homeActions}>
+                    <SimpleButton title="← Retour à l'accueil" onPress={onGoHome} variant="outline" compact />
+                </View>
             </View>
         </View>
     );

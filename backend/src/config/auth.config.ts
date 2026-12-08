@@ -24,6 +24,6 @@ export default registerAs('auth', () => ({
     emailVerificationTtlHours: Number(process.env.EMAIL_VERIFICATION_TTL_HOURS ?? 24),
     // TTL du lien de réinitialisation de mot de passe (V.1) : 15 minutes
     passwordResetTtlMinutes: Number(process.env.PASSWORD_RESET_TTL_MINUTES ?? 15),
-    frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+    frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:8081',
     mobileDeepLinkUrl: process.env.MOBILE_DEEP_LINK_URL ?? 'musicroom://auth/callback',
 }));

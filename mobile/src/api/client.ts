@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 02:50:46 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:25:01 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:22:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -14,6 +14,7 @@ import { Platform } from 'react-native';
 
 export const DEFAULT_API_URL = 'http://localhost:3000/api/v1';
 const APP_VERSION = '1.0.0';
+const REQUEST_TIMEOUT_MS = 15_000;
 
 export class ApiError extends Error
 {
@@ -31,6 +32,51 @@ export interface RequestOptions
     method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     body?: unknown;
     accessToken?: string;
+}
+
+export interface TokenPair
+{
+    accessToken: string;
+    refreshToken: string;
+}
+
+// Bloque javascript:, data:, file://... (anti DOM XSS / open redirect via V.5 ou avatarUrl)
+export function isHttpUrl(raw: string): boolean
+{
+    try
+    {
+        const parsed = new URL(raw.trim());
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    }
+    catch
+    {
+        return false;
+    }
+}
+
+export function normalizeBaseUrl(raw: string): string
+{
+    const trimmed = raw.trim().replace(/\/+$/, '');
+    if (!isHttpUrl(trimmed))
+        throw new Error('URL du serveur invalide (doit commencer par http:// ou https://).');
+    return trimmed;
+}
+
+// Extrait ?token=... depuis un lien Mailpit complet ou retourne le code brut (safe face aux % malformés)
+export function extractQueryToken(raw: string): string
+{
+    const trimmed = raw.trim();
+    const match = /[?&]token=([^&#]+)/.exec(trimmed);
+    if (!match)
+        return trimmed;
+    try
+    {
+        return decodeURIComponent(match[1]);
+    }
+    catch
+    {
+        return match[1];
+    }
 }
 
 function extractMessage(payload: unknown, fallback: string): string
@@ -51,6 +97,7 @@ export async function apiRequest<T>(
     options: RequestOptions = {},
 ): Promise<T>
 {
+    const cleanBase = normalizeBaseUrl(baseUrl);
     const headers: Record<string, string> = {
         'X-App-Platform': Platform.OS,
         'X-App-Device': `${Platform.OS}-${String(Platform.Version)}`,
@@ -66,12 +113,29 @@ export async function apiRequest<T>(
     if (options.accessToken)
         headers.Authorization = `Bearer ${options.accessToken}`;
 
-    const cleanBase = baseUrl.trim().replace(/\/+$/, '');
-    const res = await fetch(`${cleanBase}${path}`, {
-        method: options.method ?? 'GET',
-        headers,
-        body: rawBody,
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    let res: Response;
+    try
+    {
+        res = await fetch(`${cleanBase}${path}`, {
+            method: options.method ?? 'GET',
+            headers,
+            body: rawBody,
+            signal: controller.signal,
+        });
+    }
+    catch (err)
+    {
+        if (err instanceof Error && err.name === 'AbortError')
+            throw new Error('Délai dépassé : le serveur ne répond pas.');
+        throw new Error('Impossible de joindre le serveur. Vérifie l URL du backend.');
+    }
+    finally
+    {
+        clearTimeout(timer);
+    }
 
     if (res.status === 204)
         return undefined as T;
@@ -94,10 +158,43 @@ export async function apiRequest<T>(
     return payload as T;
 }
 
-export interface TokenPair
+// Verrou anti-course : empêche 2 requêtes parallèles de faire tourner le même refreshToken
+// (sinon la reuse detection du backend révoquerait toute la famille de session !)
+let inFlightRefresh: { token: string; promise: Promise<TokenPair> } | null = null;
+
+async function refreshSessionOnce(
+    baseUrl: string,
+    refreshToken: string,
+    onTokensRefreshed: (next: TokenPair) => Promise<void>,
+): Promise<TokenPair>
 {
-    accessToken: string;
-    refreshToken: string;
+    if (inFlightRefresh && inFlightRefresh.token === refreshToken)
+        return inFlightRefresh.promise;
+
+    const promise = (async () =>
+    {
+        const refreshed = await apiRequest<TokenPair>(baseUrl, '/auth/refresh', {
+            method: 'POST',
+            body: { refreshToken },
+        });
+        const nextPair: TokenPair = {
+            accessToken: refreshed.accessToken,
+            refreshToken: refreshed.refreshToken,
+        };
+        await onTokensRefreshed(nextPair);
+        return nextPair;
+    })();
+
+    inFlightRefresh = { token: refreshToken, promise };
+    try
+    {
+        return await promise;
+    }
+    finally
+    {
+        if (inFlightRefresh && inFlightRefresh.promise === promise)
+            inFlightRefresh = null;
+    }
 }
 
 export async function authRequest<T>(
@@ -120,15 +217,7 @@ export async function authRequest<T>(
         if (!(err instanceof ApiError) || err.status !== 401)
             throw err;
 
-        const refreshed = await apiRequest<TokenPair>(baseUrl, '/auth/refresh', {
-            method: 'POST',
-            body: { refreshToken: tokens.refreshToken },
-        });
-        const nextPair: TokenPair = {
-            accessToken: refreshed.accessToken,
-            refreshToken: refreshed.refreshToken,
-        };
-        await onTokensRefreshed(nextPair);
+        const nextPair = await refreshSessionOnce(baseUrl, tokens.refreshToken, onTokensRefreshed);
         return apiRequest<T>(baseUrl, path, {
             ...options,
             accessToken: nextPair.accessToken,

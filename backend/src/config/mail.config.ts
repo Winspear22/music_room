@@ -16,4 +16,5 @@ export default registerAs('mail', () => ({
   host: process.env.SMTP_HOST!,
   port: Number(process.env.SMTP_PORT ?? 1025),
   from: process.env.SMTP_FROM!,
+  frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:8081',
 }));

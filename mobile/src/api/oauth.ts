@@ -13,12 +13,35 @@
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
-import { apiRequest, authRequest, type TokenPair } from './client';
+import { apiRequest, authRequest, normalizeBaseUrl, type TokenPair } from './client';
 import { consumePkceVerifier, savePkceVerifier } from './storage';
 
 export type OAuthProvider = 'google' | 'facebook' | '42';
 
 const MOBILE_REDIRECT_URL = 'musicroom://auth/callback';
+
+// Liste blanche stricte des hôtes OAuth autorisés (bloque open redirect / javascript: via serveur tiers)
+const TRUSTED_OAUTH_HOSTS: Record<OAuthProvider, string> = {
+    google: 'accounts.google.com',
+    facebook: 'www.facebook.com',
+    42: 'api.intra.42.fr',
+};
+
+function assertTrustedOAuthUrl(rawUrl: string, provider: OAuthProvider): string
+{
+    let parsed: URL;
+    try
+    {
+        parsed = new URL(rawUrl);
+    }
+    catch
+    {
+        throw new Error('URL d autorisation OAuth invalide.');
+    }
+    if (parsed.protocol !== 'https:' || parsed.hostname !== TRUSTED_OAUTH_HOSTS[provider])
+        throw new Error(`Redirection OAuth non fiable refusée pour ${provider}.`);
+    return parsed.toString();
+}
 
 const ERROR_LABELS: Record<string, string> = {
     access_denied: 'Connexion annulée.',
@@ -34,9 +57,10 @@ export interface PkcePair
     challenge: string;
 }
 
+// Liste blanche stricte : ne JAMAIS refléter un paramètre ?error= arbitraire (anti phishing / spoofing)
 export function formatOAuthError(code: string): string
 {
-    return ERROR_LABELS[code] ?? `Erreur OAuth (${code}).`;
+    return ERROR_LABELS[code] ?? 'Erreur lors de l authentification OAuth.';
 }
 
 function toBase64Url(base64: string): string
@@ -76,8 +100,8 @@ export async function startOAuthLogin(
     provider: OAuthProvider,
 ): Promise<TokenPair | null>
 {
+    const cleanBase = normalizeBaseUrl(apiUrl);
     const pkce = await createPkcePair();
-    const cleanBase = apiUrl.trim().replace(/\/+$/, '');
 
     if (Platform.OS === 'web')
     {
@@ -133,14 +157,16 @@ export async function startOAuthLink(
         { method: 'POST' },
     );
 
+    const safeAuthUrl = assertTrustedOAuthUrl(authorizationUrl, provider);
+
     if (Platform.OS === 'web')
     {
         await savePkceVerifier(pkce.verifier);
-        window.location.assign(authorizationUrl);
+        window.location.assign(safeAuthUrl);
         return null;
     }
 
-    const result = await WebBrowser.openAuthSessionAsync(authorizationUrl, MOBILE_REDIRECT_URL);
+    const result = await WebBrowser.openAuthSessionAsync(safeAuthUrl, MOBILE_REDIRECT_URL);
     if (result.type !== 'success')
         return null;
 
@@ -202,6 +228,10 @@ export async function handleWebOAuthCallback(
 ): Promise<WebCallbackOutcome | null>
 {
     if (Platform.OS !== 'web')
+        return null;
+
+    const pathname = window.location.pathname.replace(/\/+$/, '');
+    if (pathname !== '/auth/callback')
         return null;
 
     const params = new URLSearchParams(window.location.search);

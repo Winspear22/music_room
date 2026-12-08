@@ -37,15 +37,26 @@ export const envValidationSchema = Joi.object({
   REFRESH_TOKEN_TTL_DAYS: Joi.number().integer().min(1).default(14),
   EMAIL_VERIFICATION_TTL_HOURS: Joi.number().integer().min(1).default(24),
   PASSWORD_RESET_TTL_MINUTES: Joi.number().integer().min(5).default(15),
-  FRONTEND_URL: Joi.string().uri().default('http://localhost:5173'),
+  FRONTEND_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .default('http://localhost:8081'),
   MOBILE_DEEP_LINK_URL: Joi.string().default('musicroom://auth/callback'),
   GOOGLE_CLIENT_ID: Joi.string().allow('').optional(),
   GOOGLE_CLIENT_SECRET: Joi.string().allow('').optional(),
-  GOOGLE_CALLBACK_URL: Joi.string().uri().allow('').optional(),
+  GOOGLE_CALLBACK_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .allow('')
+    .optional(),
   FACEBOOK_CLIENT_ID: Joi.string().allow('').optional(),
   FACEBOOK_CLIENT_SECRET: Joi.string().allow('').optional(),
-  FACEBOOK_CALLBACK_URL: Joi.string().uri().allow('').optional(),
+  FACEBOOK_CALLBACK_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .allow('')
+    .optional(),
   FORTYTWO_CLIENT_ID: Joi.string().allow('').optional(),
   FORTYTWO_CLIENT_SECRET: Joi.string().allow('').optional(),
-  FORTYTWO_CALLBACK_URL: Joi.string().uri().allow('').optional(),
+  FORTYTWO_CALLBACK_URL: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .allow('')
+    .optional(),
 });

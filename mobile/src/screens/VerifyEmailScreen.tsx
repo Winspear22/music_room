@@ -6,13 +6,14 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:03:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:45:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { apiRequest } from '../api/client';
+import { apiRequest, extractQueryToken } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
 import { Field } from '../components/Field';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
@@ -21,28 +22,26 @@ interface VerifyEmailScreenProps
 {
     apiUrl: string;
     initialEmail: string;
+    initialToken: string;
     onBackToLogin: () => void;
 }
 
-function extractToken(raw: string): string
+export function VerifyEmailScreen({
+    apiUrl,
+    initialEmail,
+    initialToken,
+    onBackToLogin,
+}: VerifyEmailScreenProps)
 {
-    const trimmed = raw.trim();
-    const match = /[?&]token=([^&]+)/.exec(trimmed);
-    if (match)
-        return decodeURIComponent(match[1]);
-    return trimmed;
-}
-
-export function VerifyEmailScreen({ apiUrl, initialEmail, onBackToLogin }: VerifyEmailScreenProps)
-{
-    const [token, setToken] = useState('');
+    const didAutoVerify = useRef(false);
+    const [token, setToken] = useState(initialToken);
     const [email, setEmail] = useState(initialEmail);
     const [showResend, setShowResend] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
 
-    async function handleVerify()
+    async function verifyWithToken(rawToken: string)
     {
         setLoading(true);
         setError('');
@@ -51,7 +50,7 @@ export function VerifyEmailScreen({ apiUrl, initialEmail, onBackToLogin }: Verif
         {
             const res = await apiRequest<{ message: string }>(apiUrl, '/auth/verify-email', {
                 method: 'POST',
-                body: { token: extractToken(token) },
+                body: { token: extractQueryToken(rawToken) },
             });
             setToken('');
             setSuccess(res.message);
@@ -69,8 +68,27 @@ export function VerifyEmailScreen({ apiUrl, initialEmail, onBackToLogin }: Verif
         }
     }
 
+    // Clic direct depuis le mail Mailpit (?token=...) -> 1 seule validation auto (safe en StrictMode)
+    useEffect(() =>
+    {
+        if (initialToken !== '' && !didAutoVerify.current)
+        {
+            didAutoVerify.current = true;
+            void verifyWithToken(initialToken);
+        }
+    }, []);
+
+    async function handleVerify()
+    {
+        if (loading)
+            return;
+        await verifyWithToken(token);
+    }
+
     async function handleResend()
     {
+        if (loading)
+            return;
         setLoading(true);
         setError('');
         setSuccess('');
@@ -96,29 +114,11 @@ export function VerifyEmailScreen({ apiUrl, initialEmail, onBackToLogin }: Verif
         }
     }
 
-    let banner = null;
-    if (success !== '')
-    {
-        banner = (
-            <View style={styles.alertSuccess}>
-                <Text style={styles.alertSuccessText}>{success}</Text>
-            </View>
-        );
-    }
-    if (error !== '')
-    {
-        banner = (
-            <View style={styles.alertError}>
-                <Text style={styles.alertErrorText}>{error}</Text>
-            </View>
-        );
-    }
-
     let resendSection = null;
     if (showResend)
     {
         resendSection = (
-            <View style={{ marginTop: 18 }}>
+            <View style={styles.resendWrap}>
                 <Field
                     label="Adresse email"
                     value={email}
@@ -126,6 +126,8 @@ export function VerifyEmailScreen({ apiUrl, initialEmail, onBackToLogin }: Verif
                     placeholder="alice@42.fr"
                     autoCapitalize="none"
                     keyboardType="email-address"
+                    returnKeyType="send"
+                    onSubmitEditing={handleResend}
                 />
                 <SimpleButton
                     title="Renvoyer le mail"
@@ -141,15 +143,24 @@ export function VerifyEmailScreen({ apiUrl, initialEmail, onBackToLogin }: Verif
         <View style={styles.card}>
             <Text style={styles.title}>Vérifier mon email</Text>
             <Text style={styles.subtitle}>
-                Colle le lien ou le code reçu dans Mailpit (localhost:8025).
+                Clique sur le bouton dans le mail reçu (Mailpit :8025) ou colle le code ci-dessous.
             </Text>
-            {banner}
+            <AlertBanner
+                kind="success"
+                message={success}
+                onDismiss={() => setSuccess('')}
+                actionLabel="Se connecter →"
+                onAction={onBackToLogin}
+            />
+            <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
             <Field
                 label="Code ou lien de validation"
                 value={token}
                 onChangeText={setToken}
                 placeholder="Colle le lien ou le token du mail"
                 autoCapitalize="none"
+                returnKeyType="done"
+                onSubmitEditing={handleVerify}
             />
             <SimpleButton title="Valider mon email" onPress={handleVerify} loading={loading} />
 

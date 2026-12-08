@@ -32,6 +32,7 @@ describe('MailService', () => {
     host: 'mailpit',
     port: 1025,
     from: 'noreply@musicroom.local',
+    frontendUrl: 'http://localhost:8081',
   });
 
   beforeEach(() => {

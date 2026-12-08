@@ -184,6 +184,30 @@ export const styles = StyleSheet.create({
         color: '#111827',
         backgroundColor: '#ffffff',
     },
+    inputRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: '#d1d5db',
+        borderRadius: 8,
+        backgroundColor: '#ffffff',
+    },
+    inputFlex: {
+        flex: 1,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        fontSize: 15,
+        color: '#111827',
+    },
+    passwordToggle: {
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+    },
+    passwordToggleText: {
+        fontSize: 12,
+        fontWeight: '600',
+        color: '#4b5563',
+    },
     button: {
         width: '100%',
         backgroundColor: '#111827',
@@ -295,12 +319,18 @@ export const styles = StyleSheet.create({
         gap: 16,
     },
     avatar: {
-        width: 52,
-        height: 52,
-        borderRadius: 26,
+        width: 56,
+        height: 56,
+        borderRadius: 28,
         backgroundColor: '#111827',
         alignItems: 'center',
         justifyContent: 'center',
+        overflow: 'hidden',
+    },
+    avatarImage: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
     },
     avatarText: {
         color: '#ffffff',
@@ -391,6 +421,77 @@ export const styles = StyleSheet.create({
         color: '#9ca3af',
         fontStyle: 'italic',
         marginTop: 3,
+    },
+    chipList: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 6,
+        marginTop: 6,
+    },
+    chip: {
+        backgroundColor: '#f3f4f6',
+        borderWidth: 1,
+        borderColor: '#e5e7eb',
+        borderRadius: 999,
+        paddingHorizontal: 10,
+        paddingVertical: 3,
+    },
+    chipText: {
+        fontSize: 12,
+        fontWeight: '500',
+        color: '#1f2937',
+    },
+    alertRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    alertBody: {
+        flex: 1,
+    },
+    alertAction: {
+        marginTop: 6,
+    },
+    alertClose: {
+        fontSize: 14,
+        fontWeight: '700',
+        color: '#6b7280',
+        paddingHorizontal: 2,
+    },
+    tabBar: {
+        flexDirection: 'row',
+        backgroundColor: '#ffffff',
+        borderTopWidth: 1,
+        borderTopColor: '#e5e7eb',
+        paddingTop: 8,
+        paddingBottom: 10,
+    },
+    tabItem: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 2,
+    },
+    tabIcon: {
+        fontSize: 16,
+        color: '#6b7280',
+    },
+    tabLabel: {
+        fontSize: 11,
+        fontWeight: '500',
+        color: '#6b7280',
+    },
+    tabActive: {
+        color: '#111827',
+        fontWeight: '700',
+    },
+    authWrap: {
+        width: '100%',
+        alignItems: 'center',
+    },
+    resendWrap: {
+        marginTop: 18,
     },
     alertError: {
         backgroundColor: '#fef2f2',

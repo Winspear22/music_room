@@ -25,10 +25,12 @@ export class UnknownExceptionFilter implements ExceptionFilter
         const response = ctx.getResponse<Response>();
         const request = ctx.getRequest<Request>();
 
-        this.logger.error(
-            `Unexpected error on ${request.method} ${request.url}`,
-            exception instanceof Error ? exception.stack : String(exception),
-        );
+        const safePath = request.url.split('?')[0];
+        let stack = String(exception);
+        if (exception instanceof Error && exception.stack)
+            stack = exception.stack;
+
+        this.logger.error(`Unexpected error on ${request.method} ${safePath}`, stack);
         sendError(response, request, {
             statusCode: HttpStatus.INTERNAL_SERVER_ERROR,
             error: 'Internal Server Error',

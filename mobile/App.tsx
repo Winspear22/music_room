@@ -6,13 +6,13 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/07 06:35:25 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:45:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { apiRequest, authRequest, DEFAULT_API_URL, type TokenPair } from './src/api/client';
 import { handleWebOAuthCallback } from './src/api/oauth';
 import {
@@ -24,7 +24,7 @@ import {
     type StoredTokens,
 } from './src/api/storage';
 import { SimpleButton } from './src/components/SimpleButton';
-import { HomeScreen } from './src/screens/HomeScreen';
+import { HomeScreen, WipSection } from './src/screens/HomeScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
@@ -32,14 +32,86 @@ import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen';
 import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
 import { styles } from './src/styles/styles';
 
-export type Screen = 'home' | 'login' | 'register' | 'verify' | 'reset' | 'profile';
+export type Screen =
+    | 'home'
+    | 'rooms'
+    | 'playlists'
+    | 'friends'
+    | 'login'
+    | 'register'
+    | 'verify'
+    | 'reset'
+    | 'profile';
+
+const SCREEN_PATHS: Record<Screen, string> = {
+    home: '/',
+    rooms: '/rooms',
+    playlists: '/playlists',
+    friends: '/friends',
+    login: '/login',
+    register: '/register',
+    verify: '/verify-email',
+    reset: '/reset-password',
+    profile: '/profile',
+};
+
+const APP_TABS: Array<{ id: Screen; label: string; icon: string }> = [
+    { id: 'home', label: 'Accueil', icon: '♪' },
+    { id: 'rooms', label: 'Salles', icon: '★' },
+    { id: 'playlists', label: 'Playlists', icon: '≡' },
+    { id: 'friends', label: 'Amis', icon: '☺' },
+    { id: 'profile', label: 'Profil', icon: '●' },
+];
+
+function pathToScreen(pathname: string): Screen
+{
+    const clean = pathname.replace(/\/+$/, '') || '/';
+    if (clean === '/rooms')
+        return 'rooms';
+    if (clean === '/playlists')
+        return 'playlists';
+    if (clean === '/friends')
+        return 'friends';
+    if (clean === '/login')
+        return 'login';
+    if (clean === '/register')
+        return 'register';
+    if (clean === '/verify-email')
+        return 'verify';
+    if (clean === '/reset-password')
+        return 'reset';
+    if (clean === '/profile')
+        return 'profile';
+    return 'home';
+}
+
+function syncWebUrl(next: Screen, replace = false): void
+{
+    if (Platform.OS !== 'web')
+        return;
+    const target = SCREEN_PATHS[next];
+    if (window.location.pathname === target && window.location.search === '')
+        return;
+    if (replace)
+    {
+        window.history.replaceState({}, '', target);
+        return;
+    }
+    window.history.pushState({}, '', target);
+}
 
 export default function App()
 {
+    const { width } = useWindowDimensions();
+    const isCompact = Platform.OS !== 'web' || width < 640;
+
     const [screen, setScreen] = useState<Screen>('home');
     const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
     const [pendingEmail, setPendingEmail] = useState('');
+    const [pendingToken, setPendingToken] = useState('');
     const [tokens, setTokens] = useState<StoredTokens | null>(null);
+    const tokensRef = useRef<StoredTokens | null>(null);
+    tokensRef.current = tokens;
     const [flashNotice, setFlashNotice] = useState('');
     const [flashError, setFlashError] = useState('');
     const [booting, setBooting] = useState(true);
@@ -50,18 +122,67 @@ export default function App()
         setTokens(next);
     }
 
+    function navigate(next: Screen, replace = false)
+    {
+        setScreen(next);
+        syncWebUrl(next, replace);
+    }
+
+    function goTo(next: Screen)
+    {
+        setFlashError('');
+        setFlashNotice('');
+        setPendingToken('');
+        navigate(next);
+    }
+
+    // Boutons Précédent / Suivant du navigateur Web
+    useEffect(() =>
+    {
+        if (Platform.OS !== 'web')
+            return undefined;
+        function handlePopState()
+        {
+            setFlashError('');
+            setFlashNotice('');
+            const requested = pathToScreen(window.location.pathname);
+            if (requested === 'profile' && !tokensRef.current)
+            {
+                navigate('login', true);
+                return;
+            }
+            setScreen(requested);
+        }
+        window.addEventListener('popstate', handlePopState);
+        return () => window.removeEventListener('popstate', handlePopState);
+    }, []);
+
     useEffect(() =>
     {
         async function restoreSession()
         {
-            const activeUrl = (await loadApiUrl()) ?? DEFAULT_API_URL;
-            setApiUrl(activeUrl);
-            const savedTokens = await loadTokens();
-            if (savedTokens)
-                setTokens(savedTokens);
-
             try
             {
+                const activeUrl = (await loadApiUrl()) ?? DEFAULT_API_URL;
+                setApiUrl(activeUrl);
+                const savedTokens = await loadTokens();
+                if (savedTokens)
+                    setTokens(savedTokens);
+
+                // Liens directs depuis Mailpit (/verify-email?token=... ou /reset-password?token=...)
+                if (Platform.OS === 'web')
+                {
+                    const initialScreen = pathToScreen(window.location.pathname);
+                    const params = new URLSearchParams(window.location.search);
+                    const mailToken = params.get('token');
+                    if ((initialScreen === 'verify' || initialScreen === 'reset') && mailToken)
+                    {
+                        setPendingToken(mailToken);
+                        navigate(initialScreen, true);
+                        return;
+                    }
+                }
+
                 const outcome = await handleWebOAuthCallback(
                     activeUrl,
                     savedTokens,
@@ -70,21 +191,33 @@ export default function App()
                 if (outcome?.error)
                 {
                     setFlashError(outcome.error);
-                    if (!savedTokens)
-                        setScreen('login');
+                    if (savedTokens)
+                        navigate('profile', true);
                     else
-                        setScreen('profile');
+                        navigate('login', true);
+                    return;
                 }
                 if (outcome?.tokens)
                 {
                     await saveTokens(outcome.tokens);
                     setTokens(outcome.tokens);
-                    setScreen('home');
+                    navigate('home', true);
+                    return;
                 }
                 if (outcome?.linkedProvider)
                 {
                     setFlashNotice(`Compte ${outcome.linkedProvider} lié avec succès !`);
-                    setScreen('profile');
+                    navigate('profile', true);
+                    return;
+                }
+
+                if (Platform.OS === 'web')
+                {
+                    const requested = pathToScreen(window.location.pathname);
+                    if (requested === 'profile' && !savedTokens)
+                        navigate('login', true);
+                    else
+                        navigate(requested, true);
                 }
             }
             catch (err)
@@ -92,7 +225,8 @@ export default function App()
                 if (err instanceof Error)
                     setFlashError(err.message);
                 else
-                    setFlashError('Erreur lors du retour OAuth.');
+                    setFlashError('Erreur lors du chargement de la session.');
+                navigate('login', true);
             }
             finally
             {
@@ -101,13 +235,6 @@ export default function App()
         }
         void restoreSession();
     }, []);
-
-    function goTo(next: Screen)
-    {
-        setFlashError('');
-        setFlashNotice('');
-        setScreen(next);
-    }
 
     function handleChangeApiUrl(url: string)
     {
@@ -118,6 +245,13 @@ export default function App()
     function handleRegistered(email: string)
     {
         setPendingEmail(email);
+        goTo('verify');
+    }
+
+    function handleOpenVerify(email = '')
+    {
+        if (email)
+            setPendingEmail(email);
         goTo('verify');
     }
 
@@ -132,11 +266,6 @@ export default function App()
     {
         await clearTokens();
         setTokens(null);
-    }
-
-    function handleBrandPress()
-    {
-        goTo('home');
     }
 
     function handleBackFromReset()
@@ -204,18 +333,21 @@ export default function App()
     {
         if (tokens)
         {
+            if (isCompact)
+            {
+                return (
+                    <SimpleButton title="Déconnexion" onPress={handleLogout} variant="outline" compact />
+                );
+            }
             return (
                 <View style={styles.navActions}>
-                    <Pressable onPress={() => goTo('home')}>
-                        <Text style={[styles.navLink, screen === 'home' && styles.navLinkActive]}>
-                            Accueil
-                        </Text>
-                    </Pressable>
-                    <Pressable onPress={() => goTo('profile')}>
-                        <Text style={[styles.navLink, screen === 'profile' && styles.navLinkActive]}>
-                            Mon profil
-                        </Text>
-                    </Pressable>
+                    {APP_TABS.map((tab) => (
+                        <Pressable key={tab.id} onPress={() => goTo(tab.id)}>
+                            <Text style={[styles.navLink, screen === tab.id && styles.navLinkActive]}>
+                                {tab.label}
+                            </Text>
+                        </Pressable>
+                    ))}
                     <SimpleButton title="Déconnexion" onPress={handleLogout} variant="outline" compact />
                 </View>
             );
@@ -223,17 +355,33 @@ export default function App()
 
         return (
             <View style={styles.navActions}>
-                <Pressable onPress={() => goTo('home')}>
-                    <Text style={[styles.navLink, screen === 'home' && styles.navLinkActive]}>
-                        Accueil
-                    </Text>
-                </Pressable>
                 <Pressable onPress={() => goTo('login')}>
                     <Text style={[styles.navLink, screen === 'login' && styles.navLinkActive]}>
                         Connexion
                     </Text>
                 </Pressable>
                 <SimpleButton title="S'inscrire" onPress={() => goTo('register')} compact />
+            </View>
+        );
+    }
+
+    function renderBottomTabs()
+    {
+        if (!tokens || !isCompact)
+            return null;
+
+        return (
+            <View style={styles.tabBar}>
+                {APP_TABS.map((tab) =>
+                {
+                    const active = screen === tab.id;
+                    return (
+                        <Pressable key={tab.id} style={styles.tabItem} onPress={() => goTo(tab.id)}>
+                            <Text style={[styles.tabIcon, active && styles.tabActive]}>{tab.icon}</Text>
+                            <Text style={[styles.tabLabel, active && styles.tabActive]}>{tab.label}</Text>
+                        </Pressable>
+                    );
+                })}
             </View>
         );
     }
@@ -258,6 +406,46 @@ export default function App()
                         onGoLogin={() => goTo('login')}
                         onGoRegister={() => goTo('register')}
                         onGoProfile={() => goTo('profile')}
+                        onOpenTab={(tab) => goTo(tab)}
+                    />
+                </ScrollView>
+            );
+        }
+
+        if (screen === 'rooms')
+        {
+            return (
+                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                    <WipSection
+                        title="Salles & Votes (V.2.1)"
+                        description="Ici tu pourras rejoindre des événements musicaux publics ou privés et voter en temps réel pour le prochain morceau."
+                        onGoHome={() => goTo('home')}
+                    />
+                </ScrollView>
+            );
+        }
+
+        if (screen === 'playlists')
+        {
+            return (
+                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                    <WipSection
+                        title="Playlists collaboratives (V.2.3)"
+                        description="Ici tu pourras créer et éditer des playlists à plusieurs en direct avec gestion des licences."
+                        onGoHome={() => goTo('home')}
+                    />
+                </ScrollView>
+            );
+        }
+
+        if (screen === 'friends')
+        {
+            return (
+                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                    <WipSection
+                        title="Amis & Délégation (V.1 / V.2.2)"
+                        description="Ici tu pourras ajouter des amis, voir leurs profils filtrés selon votre relation et déléguer le contrôle musical."
+                        onGoHome={() => goTo('home')}
                     />
                 </ScrollView>
             );
@@ -289,7 +477,7 @@ export default function App()
                 onChangeApiUrl={handleChangeApiUrl}
                 onLoginSuccess={handleLoginSuccess}
                 onGoRegister={() => goTo('register')}
-                onGoVerify={() => goTo('verify')}
+                onGoVerify={handleOpenVerify}
                 onGoReset={() => handleOpenReset()}
             />
         );
@@ -311,6 +499,7 @@ export default function App()
                 <VerifyEmailScreen
                     apiUrl={apiUrl}
                     initialEmail={pendingEmail}
+                    initialToken={pendingToken}
                     onBackToLogin={() => goTo('login')}
                 />
             );
@@ -321,6 +510,7 @@ export default function App()
                 <ResetPasswordScreen
                     apiUrl={apiUrl}
                     initialEmail={pendingEmail}
+                    initialToken={pendingToken}
                     onBack={handleBackFromReset}
                     onResetDone={handlePasswordResetDone}
                 />
@@ -338,7 +528,7 @@ export default function App()
         <View style={styles.shell}>
             <View style={styles.navbar}>
                 <View style={styles.navbarInner}>
-                    <Pressable style={styles.brand} onPress={handleBrandPress}>
+                    <Pressable style={styles.brand} onPress={() => goTo('home')}>
                         <View style={styles.brandBadge}>
                             <Text style={styles.brandIcon}>♪</Text>
                         </View>
@@ -348,6 +538,7 @@ export default function App()
                 </View>
             </View>
             {renderBody()}
+            {renderBottomTabs()}
             <StatusBar style="dark" />
         </View>
     );

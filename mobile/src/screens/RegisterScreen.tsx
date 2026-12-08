@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:02:34 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:45:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -15,6 +15,7 @@ import { Pressable, Text, View } from 'react-native';
 import { apiRequest } from '../api/client';
 import { type OAuthProvider, startOAuthLogin } from '../api/oauth';
 import { type StoredTokens } from '../api/storage';
+import { AlertBanner } from '../components/AlertBanner';
 import { Field } from '../components/Field';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
@@ -48,6 +49,8 @@ export function RegisterScreen({
 
     async function handleRegister()
     {
+        if (loading)
+            return;
         setLoading(true);
         setError('');
         try
@@ -74,6 +77,8 @@ export function RegisterScreen({
 
     async function handleOAuth(provider: OAuthProvider)
     {
+        if (loading)
+            return;
         setLoading(true);
         setError('');
         try
@@ -95,23 +100,13 @@ export function RegisterScreen({
         }
     }
 
-    let errorBanner = null;
-    if (error !== '')
-    {
-        errorBanner = (
-            <View style={styles.alertError}>
-                <Text style={styles.alertErrorText}>{error}</Text>
-            </View>
-        );
-    }
-
     return (
         <View style={styles.card}>
             <Text style={styles.title}>Créer un compte</Text>
             <Text style={styles.subtitle}>
                 Rejoins Music Room pour voter et éditer des playlists en direct.
             </Text>
-            {errorBanner}
+            <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
             <Field
                 label="Adresse email"
                 value={email}
@@ -119,6 +114,8 @@ export function RegisterScreen({
                 placeholder="alice@42.fr"
                 autoCapitalize="none"
                 keyboardType="email-address"
+                returnKeyType="next"
+                onSubmitEditing={handleRegister}
             />
             <Field
                 label="Pseudo"
@@ -126,6 +123,8 @@ export function RegisterScreen({
                 onChangeText={setUsername}
                 placeholder="alice_music (3-30 caractères)"
                 autoCapitalize="none"
+                returnKeyType="next"
+                onSubmitEditing={handleRegister}
             />
             <Field
                 label="Mot de passe"
@@ -134,6 +133,8 @@ export function RegisterScreen({
                 placeholder="10+ car., Maj, min, chiffre, spécial"
                 autoCapitalize="none"
                 secureTextEntry
+                returnKeyType="go"
+                onSubmitEditing={handleRegister}
             />
             <SimpleButton title="Créer mon compte" onPress={handleRegister} loading={loading} />
 

@@ -6,15 +6,16 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:13:04 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:45:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { apiRequest } from '../api/client';
+import { ApiError, apiRequest } from '../api/client';
 import { type OAuthProvider, startOAuthLogin } from '../api/oauth';
 import { type StoredTokens } from '../api/storage';
+import { AlertBanner } from '../components/AlertBanner';
 import { Field } from '../components/Field';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
@@ -33,7 +34,7 @@ interface LoginScreenProps
     onChangeApiUrl: (url: string) => void;
     onLoginSuccess: (tokens: StoredTokens) => void;
     onGoRegister: () => void;
-    onGoVerify: () => void;
+    onGoVerify: (email: string) => void;
     onGoReset: () => void;
 }
 
@@ -57,13 +58,17 @@ export function LoginScreen({
     const [email, setEmail] = useState(initialEmail);
     const [password, setPassword] = useState('');
     const [showServer, setShowServer] = useState(false);
+    const [needsVerify, setNeedsVerify] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(initialError);
 
     async function handleLogin()
     {
+        if (loading)
+            return;
         setLoading(true);
         setError('');
+        setNeedsVerify(false);
         try
         {
             const data = await apiRequest<LoginResponse>(apiUrl, '/auth/login', {
@@ -77,6 +82,8 @@ export function LoginScreen({
         }
         catch (err)
         {
+            if (err instanceof ApiError && err.status === 403)
+                setNeedsVerify(true);
             if (err instanceof Error)
                 setError(err.message);
             else
@@ -90,8 +97,11 @@ export function LoginScreen({
 
     async function handleOAuth(provider: OAuthProvider)
     {
+        if (loading)
+            return;
         setLoading(true);
         setError('');
+        setNeedsVerify(false);
         try
         {
             const tokens = await startOAuthLogin(apiUrl, provider);
@@ -111,14 +121,12 @@ export function LoginScreen({
         }
     }
 
-    let errorBanner = null;
-    if (error !== '')
+    let verifyLabel: string | undefined;
+    let verifyAction: (() => void) | undefined;
+    if (needsVerify)
     {
-        errorBanner = (
-            <View style={styles.alertError}>
-                <Text style={styles.alertErrorText}>{error}</Text>
-            </View>
-        );
+        verifyLabel = 'Vérifier mon email →';
+        verifyAction = () => onGoVerify(email.trim().toLowerCase());
     }
 
     let serverBox = null;
@@ -138,13 +146,19 @@ export function LoginScreen({
     }
 
     return (
-        <View style={{ width: '100%', alignItems: 'center' }}>
+        <View style={styles.authWrap}>
             <View style={styles.card}>
                 <Text style={styles.title}>Connexion</Text>
                 <Text style={styles.subtitle}>
                     Accède à tes salles musicales et playlists collaboratives.
                 </Text>
-                {errorBanner}
+                <AlertBanner
+                    kind="error"
+                    message={error}
+                    onDismiss={() => setError('')}
+                    actionLabel={verifyLabel}
+                    onAction={verifyAction}
+                />
                 <Field
                     label="Adresse email"
                     value={email}
@@ -152,6 +166,8 @@ export function LoginScreen({
                     placeholder="alice@42.fr"
                     autoCapitalize="none"
                     keyboardType="email-address"
+                    returnKeyType="next"
+                    onSubmitEditing={handleLogin}
                 />
                 <Field
                     label="Mot de passe"
@@ -160,6 +176,8 @@ export function LoginScreen({
                     placeholder="••••••••••"
                     autoCapitalize="none"
                     secureTextEntry
+                    returnKeyType="go"
+                    onSubmitEditing={handleLogin}
                     rightLinkLabel="Mot de passe oublié ?"
                     onRightLinkPress={onGoReset}
                 />
@@ -193,10 +211,6 @@ export function LoginScreen({
             </View>
 
             <View style={styles.metaFooter}>
-                <Pressable onPress={onGoVerify}>
-                    <Text style={styles.metaLink}>Vérifier un email</Text>
-                </Pressable>
-                <Text style={styles.metaLink}>·</Text>
                 <Pressable onPress={() => setShowServer(!showServer)}>
                     <Text style={styles.metaLink}>Serveur API</Text>
                 </Pressable>

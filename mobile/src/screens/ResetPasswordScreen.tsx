@@ -6,13 +6,14 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:39:40 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:45:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { apiRequest } from '../api/client';
+import { apiRequest, extractQueryToken } from '../api/client';
+import { AlertBanner } from '../components/AlertBanner';
 import { Field } from '../components/Field';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
@@ -21,29 +22,29 @@ interface ResetPasswordScreenProps
 {
     apiUrl: string;
     initialEmail: string;
+    initialToken: string;
     onBack: () => void;
     onResetDone: () => Promise<void>;
 }
 
-function extractToken(raw: string): string
+function getInitialStep(initialToken: string): 'request' | 'confirm'
 {
-    const trimmed = raw.trim();
-    const match = /[?&]token=([^&]+)/.exec(trimmed);
-    if (match)
-        return decodeURIComponent(match[1]);
-    return trimmed;
+    if (initialToken !== '')
+        return 'confirm';
+    return 'request';
 }
 
 export function ResetPasswordScreen({
     apiUrl,
     initialEmail,
+    initialToken,
     onBack,
     onResetDone,
 }: ResetPasswordScreenProps)
 {
-    const [step, setStep] = useState<'request' | 'confirm'>('request');
+    const [step, setStep] = useState<'request' | 'confirm'>(getInitialStep(initialToken));
     const [email, setEmail] = useState(initialEmail);
-    const [token, setToken] = useState('');
+    const [token, setToken] = useState(initialToken);
     const [newPassword, setNewPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
@@ -51,6 +52,8 @@ export function ResetPasswordScreen({
 
     async function handleForgot()
     {
+        if (loading)
+            return;
         setLoading(true);
         setError('');
         setSuccess('');
@@ -78,6 +81,8 @@ export function ResetPasswordScreen({
 
     async function handleReset()
     {
+        if (loading)
+            return;
         setLoading(true);
         setError('');
         setSuccess('');
@@ -85,7 +90,7 @@ export function ResetPasswordScreen({
         {
             const res = await apiRequest<{ message: string }>(apiUrl, '/auth/reset-password', {
                 method: 'POST',
-                body: { token: extractToken(token), newPassword },
+                body: { token: extractQueryToken(token), newPassword },
             });
             await onResetDone();
             setToken('');
@@ -105,39 +110,24 @@ export function ResetPasswordScreen({
         }
     }
 
-    let banner = null;
-    if (success !== '')
-    {
-        banner = (
-            <View style={styles.alertSuccess}>
-                <Text style={styles.alertSuccessText}>{success}</Text>
-            </View>
-        );
-    }
-    if (error !== '')
-    {
-        banner = (
-            <View style={styles.alertError}>
-                <Text style={styles.alertErrorText}>{error}</Text>
-            </View>
-        );
-    }
-
     if (step === 'confirm')
     {
         return (
             <View style={styles.card}>
                 <Text style={styles.title}>Nouveau mot de passe</Text>
                 <Text style={styles.subtitle}>
-                    Colle le lien ou le code reçu dans Mailpit (localhost:8025) puis choisis un nouveau mot de passe.
+                    Choisis un nouveau mot de passe avec le lien ou le code reçu dans Mailpit (:8025).
                 </Text>
-                {banner}
+                <AlertBanner kind="success" message={success} onDismiss={() => setSuccess('')} />
+                <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
                 <Field
                     label="Code ou lien reçu par mail"
                     value={token}
                     onChangeText={setToken}
                     placeholder="Colle le lien ou le token"
                     autoCapitalize="none"
+                    returnKeyType="next"
+                    onSubmitEditing={handleReset}
                 />
                 <Field
                     label="Nouveau mot de passe"
@@ -146,6 +136,8 @@ export function ResetPasswordScreen({
                     placeholder="10+ car., Maj, min, chiffre, spécial"
                     autoCapitalize="none"
                     secureTextEntry
+                    returnKeyType="done"
+                    onSubmitEditing={handleReset}
                 />
                 <SimpleButton title="Changer le mot de passe" onPress={handleReset} loading={loading} />
                 <View style={styles.cardFooter}>
@@ -167,7 +159,8 @@ export function ResetPasswordScreen({
             <Text style={styles.subtitle}>
                 Entre ton email pour recevoir un lien de réinitialisation (valable 15 min).
             </Text>
-            {banner}
+            <AlertBanner kind="success" message={success} onDismiss={() => setSuccess('')} />
+            <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
             <Field
                 label="Adresse email"
                 value={email}
@@ -175,6 +168,8 @@ export function ResetPasswordScreen({
                 placeholder="alice@42.fr"
                 autoCapitalize="none"
                 keyboardType="email-address"
+                returnKeyType="send"
+                onSubmitEditing={handleForgot}
             />
             <SimpleButton title="Envoyer le lien" onPress={handleForgot} loading={loading} />
             <View style={styles.cardFooter}>

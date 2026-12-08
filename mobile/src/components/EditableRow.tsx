@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 04:03:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 04:03:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -20,6 +20,9 @@ interface EditableRowProps
     label: string;
     value: string;
     placeholder: string;
+    tags?: string[];
+    keyboardType?: 'default' | 'url';
+    autoCapitalize?: 'none' | 'sentences';
     isEditing: boolean;
     disabled: boolean;
     onStartEdit: () => void;
@@ -31,6 +34,9 @@ export function EditableRow({
     label,
     value,
     placeholder,
+    tags,
+    keyboardType = 'default',
+    autoCapitalize = 'sentences',
     isEditing,
     disabled,
     onStartEdit,
@@ -54,6 +60,8 @@ export function EditableRow({
 
     async function handleConfirm()
     {
+        if (disabled)
+            return;
         await onSave(draft);
     }
 
@@ -68,6 +76,10 @@ export function EditableRow({
                     onChangeText={setDraft}
                     placeholder={placeholder}
                     placeholderTextColor="#9ca3af"
+                    keyboardType={keyboardType}
+                    autoCapitalize={autoCapitalize}
+                    returnKeyType="done"
+                    onSubmitEditing={handleConfirm}
                     autoFocus
                 />
                 <View style={styles.rowActions}>
@@ -90,8 +102,22 @@ export function EditableRow({
     }
 
     let displayView = <Text style={styles.valueEmpty}>Non renseigné</Text>;
-    if (value !== '')
+    if (tags && tags.length > 0)
+    {
+        displayView = (
+            <View style={styles.chipList}>
+                {tags.map((tag, index) => (
+                    <View key={`${tag}-${index}`} style={styles.chip}>
+                        <Text style={styles.chipText}>{tag}</Text>
+                    </View>
+                ))}
+            </View>
+        );
+    }
+    else if (value !== '')
+    {
         displayView = <Text style={styles.valueText}>{value}</Text>;
+    }
 
     return (
         <View style={styles.listRow}>

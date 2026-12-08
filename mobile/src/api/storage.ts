@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:12:22 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 03:12:27 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:22:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -26,29 +26,50 @@ const PKCE_KEY = 'mr_pkce_verifier';
 
 async function setItem(key: string, value: string): Promise<void>
 {
-    if (Platform.OS === 'web')
+    try
     {
-        window.localStorage.setItem(key, value);
-        return;
+        if (Platform.OS === 'web')
+        {
+            window.localStorage.setItem(key, value);
+            return;
+        }
+        await SecureStore.setItemAsync(key, value);
     }
-    await SecureStore.setItemAsync(key, value);
+    catch
+    {
+        // Ignore proprement SecurityError / quota (ex: navigation privée stricte)
+    }
 }
 
 async function getItem(key: string): Promise<string | null>
 {
-    if (Platform.OS === 'web')
-        return window.localStorage.getItem(key);
-    return SecureStore.getItemAsync(key);
+    try
+    {
+        if (Platform.OS === 'web')
+            return window.localStorage.getItem(key);
+        return await SecureStore.getItemAsync(key);
+    }
+    catch
+    {
+        return null;
+    }
 }
 
 async function removeItem(key: string): Promise<void>
 {
-    if (Platform.OS === 'web')
+    try
     {
-        window.localStorage.removeItem(key);
-        return;
+        if (Platform.OS === 'web')
+        {
+            window.localStorage.removeItem(key);
+            return;
+        }
+        await SecureStore.deleteItemAsync(key);
     }
-    await SecureStore.deleteItemAsync(key);
+    catch
+    {
+        // Ignore proprement
+    }
 }
 
 export async function saveTokens(tokens: StoredTokens): Promise<void>
@@ -85,23 +106,37 @@ export async function loadApiUrl(): Promise<string | null>
 // Stockage temporaire du code_verifier PKCE (sessionStorage = isolé à l'onglet sur Web)
 export async function savePkceVerifier(verifier: string): Promise<void>
 {
-    if (Platform.OS === 'web')
+    try
     {
-        window.sessionStorage.setItem(PKCE_KEY, verifier);
-        return;
+        if (Platform.OS === 'web')
+        {
+            window.sessionStorage.setItem(PKCE_KEY, verifier);
+            return;
+        }
+        await SecureStore.setItemAsync(PKCE_KEY, verifier);
     }
-    await SecureStore.setItemAsync(PKCE_KEY, verifier);
+    catch
+    {
+        throw new Error('Stockage navigateur indisponible pour PKCE.');
+    }
 }
 
 export async function consumePkceVerifier(): Promise<string | null>
 {
-    if (Platform.OS === 'web')
+    try
     {
-        const val = window.sessionStorage.getItem(PKCE_KEY);
-        window.sessionStorage.removeItem(PKCE_KEY);
+        if (Platform.OS === 'web')
+        {
+            const val = window.sessionStorage.getItem(PKCE_KEY);
+            window.sessionStorage.removeItem(PKCE_KEY);
+            return val;
+        }
+        const val = await SecureStore.getItemAsync(PKCE_KEY);
+        await SecureStore.deleteItemAsync(PKCE_KEY);
         return val;
     }
-    const val = await SecureStore.getItemAsync(PKCE_KEY);
-    await SecureStore.deleteItemAsync(PKCE_KEY);
-    return val;
+    catch
+    {
+        return null;
+    }
 }

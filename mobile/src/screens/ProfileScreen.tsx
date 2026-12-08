@@ -6,24 +6,38 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:25:46 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 04:03:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
-import { ApiError, authRequest, type TokenPair } from '../api/client';
+import { Image, Text, View } from 'react-native';
+import { ApiError, authRequest, isHttpUrl, type TokenPair } from '../api/client';
+import { confirmAction } from '../api/confirm';
 import {
     getLinkedProviders,
     type OAuthProvider,
     startOAuthLink,
     unlinkOAuthProvider,
 } from '../api/oauth';
+import { AlertBanner } from '../components/AlertBanner';
 import { EditableRow } from '../components/EditableRow';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
 
-type ProfileFieldKey = 'displayName' | 'bio' | 'city' | 'phoneNumber' | 'genres';
+type ProfileFieldKey =
+    | 'displayName'
+    | 'avatarUrl'
+    | 'bio'
+    | 'city'
+    | 'birthDate'
+    | 'instagramHandle'
+    | 'favoriteVenue'
+    | 'phoneNumber'
+    | 'personalAddress'
+    | 'genres'
+    | 'artists'
+    | 'moods';
 
 interface UserProfile
 {
@@ -32,10 +46,23 @@ interface UserProfile
     email?: string;
     isEmailVerified?: boolean;
     displayName: string | null;
+    avatarUrl: string | null;
     bio: string | null;
-    friendsInfo?: { city?: string };
-    privateInfo?: { phoneNumber?: string };
-    musicPreferences?: { genres?: string[] };
+    friendsInfo?: {
+        city?: string;
+        birthDate?: string;
+        instagramHandle?: string;
+        favoriteVenue?: string;
+    };
+    privateInfo?: {
+        phoneNumber?: string;
+        personalAddress?: string;
+    };
+    musicPreferences?: {
+        genres?: string[];
+        artists?: string[];
+        moods?: string[];
+    };
 }
 
 interface ProfileScreenProps
@@ -56,7 +83,7 @@ const PROVIDERS: Array<{ id: OAuthProvider; name: string; desc: string }> = [
     { id: '42', name: 'Intra 42', desc: 'Connexion avec ton login étudiant 42' },
 ];
 
-function parseGenres(raw: string): string[]
+function parseList(raw: string): string[]
 {
     return raw
         .split(',')
@@ -69,13 +96,27 @@ function buildPatchBody(field: ProfileFieldKey, raw: string): Record<string, unk
     const trimmed = raw.trim();
     if (field === 'displayName')
         return { displayName: trimmed };
+    if (field === 'avatarUrl')
+        return { avatarUrl: trimmed };
     if (field === 'bio')
         return { bio: trimmed };
     if (field === 'city')
         return { friendsInfo: { city: trimmed } };
+    if (field === 'birthDate')
+        return { friendsInfo: { birthDate: trimmed } };
+    if (field === 'instagramHandle')
+        return { friendsInfo: { instagramHandle: trimmed } };
+    if (field === 'favoriteVenue')
+        return { friendsInfo: { favoriteVenue: trimmed } };
     if (field === 'phoneNumber')
         return { privateInfo: { phoneNumber: trimmed } };
-    return { musicPreferences: { genres: parseGenres(raw) } };
+    if (field === 'personalAddress')
+        return { privateInfo: { personalAddress: trimmed } };
+    if (field === 'genres')
+        return { musicPreferences: { genres: parseList(raw) } };
+    if (field === 'artists')
+        return { musicPreferences: { artists: parseList(raw) } };
+    return { musicPreferences: { moods: parseList(raw) } };
 }
 
 function getInitials(profile: UserProfile): string
@@ -98,6 +139,7 @@ export function ProfileScreen({
     const [profile, setProfile] = useState<UserProfile | null>(null);
     const [linkedProviders, setLinkedProviders] = useState<OAuthProvider[]>([]);
     const [editingField, setEditingField] = useState<ProfileFieldKey | null>(null);
+    const [avatarFailed, setAvatarFailed] = useState(false);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(initialError);
@@ -124,6 +166,7 @@ export function ProfileScreen({
                 );
                 const linked = await getLinkedProviders(apiUrl, activeTokens, trackRefresh);
                 setProfile(data);
+                setAvatarFailed(false);
                 setLinkedProviders(linked);
             }
             catch (err)
@@ -164,6 +207,8 @@ export function ProfileScreen({
                 },
             );
             setProfile(updated);
+            if (field === 'avatarUrl')
+                setAvatarFailed(false);
             setEditingField(null);
             setSuccess('Modification enregistrée !');
         }
@@ -222,8 +267,15 @@ export function ProfileScreen({
         }
     }
 
-    async function handleUnlink(provider: OAuthProvider)
+    async function handleUnlink(provider: OAuthProvider, label: string)
     {
+        const confirmed = await confirmAction(
+            `Délier ${label} ?`,
+            'Tu ne pourras plus te connecter avec ce compte tant que tu ne le lies pas à nouveau.',
+        );
+        if (!confirmed)
+            return;
+
         setBusy(true);
         setError('');
         setSuccess('');
@@ -231,7 +283,7 @@ export function ProfileScreen({
         {
             await unlinkOAuthProvider(apiUrl, provider, tokens, onTokensRefreshed);
             setLinkedProviders((prev) => prev.filter((item) => item !== provider));
-            setSuccess(`Compte ${provider} délié.`);
+            setSuccess(`Compte ${label} délié.`);
         }
         catch (err)
         {
@@ -243,7 +295,28 @@ export function ProfileScreen({
             if (err instanceof Error)
                 setError(err.message);
             else
-                setError(`Impossible de délier ${provider}`);
+                setError(`Impossible de délier ${label}`);
+        }
+        finally
+        {
+            setBusy(false);
+        }
+    }
+
+    async function handleConfirmLogoutAll()
+    {
+        if (busy)
+            return;
+        const confirmed = await confirmAction(
+            'Déconnecter tous les appareils ?',
+            'Toutes tes sessions actives (téléphones et navigateurs) seront immédiatement fermées.',
+        );
+        if (!confirmed)
+            return;
+        setBusy(true);
+        try
+        {
+            await onLogoutAll();
         }
         finally
         {
@@ -253,24 +326,6 @@ export function ProfileScreen({
 
     if (loading)
         return <Text style={styles.footerText}>Chargement du profil...</Text>;
-
-    let banner = null;
-    if (success !== '')
-    {
-        banner = (
-            <View style={styles.alertSuccess}>
-                <Text style={styles.alertSuccessText}>{success}</Text>
-            </View>
-        );
-    }
-    if (error !== '')
-    {
-        banner = (
-            <View style={styles.alertError}>
-                <Text style={styles.alertErrorText}>{error}</Text>
-            </View>
-        );
-    }
 
     let headerCard = null;
     if (profile)
@@ -284,12 +339,23 @@ export function ProfileScreen({
                 </View>
             );
         }
+
+        let avatarContent = <Text style={styles.avatarText}>{getInitials(profile)}</Text>;
+        if (profile.avatarUrl && isHttpUrl(profile.avatarUrl) && !avatarFailed)
+        {
+            avatarContent = (
+                <Image
+                    source={{ uri: profile.avatarUrl }}
+                    style={styles.avatarImage}
+                    onError={() => setAvatarFailed(true)}
+                />
+            );
+        }
+
         headerCard = (
             <View style={styles.sectionCard}>
                 <View style={styles.profileHeader}>
-                    <View style={styles.avatar}>
-                        <Text style={styles.avatarText}>{getInitials(profile)}</Text>
-                    </View>
+                    <View style={styles.avatar}>{avatarContent}</View>
                     <View style={styles.profileMeta}>
                         <Text style={styles.profileName}>
                             {profile.displayName || profile.username}
@@ -304,27 +370,26 @@ export function ProfileScreen({
         );
     }
 
-    const displayNameValue = profile?.displayName ?? '';
-    const bioValue = profile?.bio ?? '';
-    const cityValue = profile?.friendsInfo?.city ?? '';
-    const phoneValue = profile?.privateInfo?.phoneNumber ?? '';
-    const genresValue = (profile?.musicPreferences?.genres ?? []).join(', ');
+    const genres = profile?.musicPreferences?.genres ?? [];
+    const artists = profile?.musicPreferences?.artists ?? [];
+    const moods = profile?.musicPreferences?.moods ?? [];
 
     return (
         <View style={styles.settingsWrap}>
             {headerCard}
-            {banner}
+            <AlertBanner kind="success" message={success} onDismiss={() => setSuccess('')} />
+            <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
 
             <View style={styles.sectionCard}>
                 <Text style={styles.sectionTitle}>Informations du profil</Text>
                 <Text style={styles.sectionSub}>
-                    Gère tes 4 niveaux de visibilité (public, amis, privé et préférences musicales).
+                    Clique sur Modifier pour éditer un champ (4 niveaux de visibilité V.1).
                 </Text>
 
                 <Text style={styles.groupLabel}>Public</Text>
                 <EditableRow
                     label="Nom affiché"
-                    value={displayNameValue}
+                    value={profile?.displayName ?? ''}
                     placeholder="Adnen"
                     isEditing={editingField === 'displayName'}
                     disabled={busy}
@@ -333,8 +398,20 @@ export function ProfileScreen({
                     onSave={(val) => handleSaveField('displayName', val)}
                 />
                 <EditableRow
+                    label="Photo de profil (URL http/https)"
+                    value={profile?.avatarUrl ?? ''}
+                    placeholder="https://example.com/avatar.png"
+                    keyboardType="url"
+                    autoCapitalize="none"
+                    isEditing={editingField === 'avatarUrl'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('avatarUrl')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('avatarUrl', val)}
+                />
+                <EditableRow
                     label="Bio"
-                    value={bioValue}
+                    value={profile?.bio ?? ''}
                     placeholder="Fan de techno et jazz"
                     isEditing={editingField === 'bio'}
                     disabled={busy}
@@ -346,7 +423,7 @@ export function ProfileScreen({
                 <Text style={styles.groupLabel}>Amis uniquement</Text>
                 <EditableRow
                     label="Ville"
-                    value={cityValue}
+                    value={profile?.friendsInfo?.city ?? ''}
                     placeholder="Paris"
                     isEditing={editingField === 'city'}
                     disabled={busy}
@@ -354,29 +431,95 @@ export function ProfileScreen({
                     onCancel={() => setEditingField(null)}
                     onSave={(val) => handleSaveField('city', val)}
                 />
+                <EditableRow
+                    label="Date de naissance"
+                    value={profile?.friendsInfo?.birthDate ?? ''}
+                    placeholder="1999-05-14"
+                    autoCapitalize="none"
+                    isEditing={editingField === 'birthDate'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('birthDate')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('birthDate', val)}
+                />
+                <EditableRow
+                    label="Instagram"
+                    value={profile?.friendsInfo?.instagramHandle ?? ''}
+                    placeholder="@adnen_music"
+                    autoCapitalize="none"
+                    isEditing={editingField === 'instagramHandle'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('instagramHandle')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('instagramHandle', val)}
+                />
+                <EditableRow
+                    label="Lieu / club favori"
+                    value={profile?.friendsInfo?.favoriteVenue ?? ''}
+                    placeholder="Rex Club"
+                    isEditing={editingField === 'favoriteVenue'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('favoriteVenue')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('favoriteVenue', val)}
+                />
 
                 <Text style={styles.groupLabel}>Privé (toi uniquement)</Text>
                 <EditableRow
                     label="Téléphone"
-                    value={phoneValue}
+                    value={profile?.privateInfo?.phoneNumber ?? ''}
                     placeholder="+33600000000"
+                    autoCapitalize="none"
                     isEditing={editingField === 'phoneNumber'}
                     disabled={busy}
                     onStartEdit={() => setEditingField('phoneNumber')}
                     onCancel={() => setEditingField(null)}
                     onSave={(val) => handleSaveField('phoneNumber', val)}
                 />
+                <EditableRow
+                    label="Adresse postale"
+                    value={profile?.privateInfo?.personalAddress ?? ''}
+                    placeholder="96 Bd Bessières, Paris"
+                    isEditing={editingField === 'personalAddress'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('personalAddress')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('personalAddress', val)}
+                />
 
                 <Text style={styles.groupLabel}>Préférences musicales</Text>
                 <EditableRow
                     label="Genres favoris (séparés par des virgules)"
-                    value={genresValue}
+                    value={genres.join(', ')}
+                    tags={genres}
                     placeholder="Techno, Jazz, Hip-Hop"
                     isEditing={editingField === 'genres'}
                     disabled={busy}
                     onStartEdit={() => setEditingField('genres')}
                     onCancel={() => setEditingField(null)}
                     onSave={(val) => handleSaveField('genres', val)}
+                />
+                <EditableRow
+                    label="Artistes favoris (séparés par des virgules)"
+                    value={artists.join(', ')}
+                    tags={artists}
+                    placeholder="Daft Punk, Miles Davis"
+                    isEditing={editingField === 'artists'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('artists')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('artists', val)}
+                />
+                <EditableRow
+                    label="Ambiances / moods (séparés par des virgules)"
+                    value={moods.join(', ')}
+                    tags={moods}
+                    placeholder="Chill, Party, Focus"
+                    isEditing={editingField === 'moods'}
+                    disabled={busy}
+                    onStartEdit={() => setEditingField('moods')}
+                    onCancel={() => setEditingField(null)}
+                    onSave={(val) => handleSaveField('moods', val)}
                 />
             </View>
 
@@ -404,7 +547,7 @@ export function ProfileScreen({
                         actionButton = (
                             <SimpleButton
                                 title="Délier"
-                                onPress={() => handleUnlink(item.id)}
+                                onPress={() => handleUnlink(item.id, item.name)}
                                 disabled={busy}
                                 variant="danger"
                                 compact
@@ -447,7 +590,7 @@ export function ProfileScreen({
                     </View>
                     <SimpleButton
                         title="Tout déconnecter"
-                        onPress={onLogoutAll}
+                        onPress={handleConfirmLogoutAll}
                         variant="danger"
                         compact
                     />

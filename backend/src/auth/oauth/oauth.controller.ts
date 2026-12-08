@@ -91,6 +91,7 @@ export class OAuthController
 
     // IMPORTANT : toujours déclarer @Get('accounts') AVANT @Get(':provider')
     @Get('accounts')
+    @Header('Cache-Control', 'no-store')
     @ApiBearerAuth('access-token')
     @ApiOperation({ summary: 'List OAuth providers currently linked to authenticated user' })
     async listLinkedAccounts(@CurrentUser() user: AuthUser)
