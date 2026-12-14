@@ -18,6 +18,7 @@ export interface PublicProfile
 {
     id: string;
     username: string;
+    email?: string;
     displayName: string | null;
     avatarUrl: string | null;
     bio: string | null;
@@ -76,24 +77,19 @@ function assertUuid(id: string): string
     return encodeURIComponent(id);
 }
 
-// Charge les 4 listes séquentiellement avec suivi de token (évite tout snapshot JWT périmé)
+// Charge les 4 listes en parallèle (le verrou inFlightRefresh de client.ts déduplique les 401 concurrents)
 export async function loadFriendsOverview(
     apiUrl: string,
     tokens: TokenPair,
     onTokensRefreshed: (next: TokenPair) => Promise<void>,
 ): Promise<FriendsOverview>
 {
-    let active = tokens;
-    async function track(next: TokenPair): Promise<void>
-    {
-        active = next;
-        await onTokensRefreshed(next);
-    }
-
-    const friends = await authRequest<PublicProfile[]>(apiUrl, '/friends', active, track);
-    const incoming = await authRequest<FriendRequestItem[]>(apiUrl, '/friends/requests/incoming', active, track);
-    const outgoing = await authRequest<FriendRequestItem[]>(apiUrl, '/friends/requests/outgoing', active, track);
-    const blocked = await authRequest<BlockedUserItem[]>(apiUrl, '/friends/blocked', active, track);
+    const [friends, incoming, outgoing, blocked] = await Promise.all([
+        authRequest<PublicProfile[]>(apiUrl, '/friends', tokens, onTokensRefreshed),
+        authRequest<FriendRequestItem[]>(apiUrl, '/friends/requests/incoming', tokens, onTokensRefreshed),
+        authRequest<FriendRequestItem[]>(apiUrl, '/friends/requests/outgoing', tokens, onTokensRefreshed),
+        authRequest<BlockedUserItem[]>(apiUrl, '/friends/blocked', tokens, onTokensRefreshed),
+    ]);
     return { friends, incoming, outgoing, blocked };
 }
 

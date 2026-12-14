@@ -20,7 +20,7 @@ import { ClassicAuthService } from './classic-auth.service.js';
 import { LoginDto, RefreshTokenDto } from './dto/login.dto.js';
 import { RegisterDTO } from './dto/register.dto.js';
 import { SessionService } from './session.service.js';
-import { EmailOnlyDto, ResetPasswordDto, VerifyMailDto } from './dto/auth-actions.dto.js';
+import { EmailOnlyDto, ResetPasswordDto, SetPasswordDto, VerifyMailDto } from './dto/auth-actions.dto.js';
 import { PasswordResetService } from './password-reset.service.js';
 
 @ApiTags('Auth')
@@ -36,6 +36,7 @@ export class AuthController
     @Public()
     @Post('register')
     @RateLimit(10, 60)
+    @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'Register with email & password (sends verification mail)' })
     register(@Body() dto: RegisterDTO)
     {
@@ -82,17 +83,19 @@ export class AuthController
 
     @Public()
     @Post('logout')
+    @RateLimit(30, 60)
     @HttpCode(HttpStatus.NO_CONTENT)
-    @ApiOperation({ summary: 'Revoke a single refresh token' })
-    logout(@Body() dto: RefreshTokenDto)
+    @ApiOperation({ summary: 'Revoke a single refresh token and optional active access JWT' })
+    logout(@Body() dto: RefreshTokenDto, @Req() req: Request)
     {
-        return this.sessionService.logout(dto.refreshToken);
+        return this.sessionService.logout(dto.refreshToken, req.headers.authorization);
     }
 
     @Post('logout-all')
+    @RateLimit(10, 60)
     @HttpCode(HttpStatus.NO_CONTENT)
     @ApiBearerAuth('access-token')
-    @ApiOperation({ summary: 'Revoke all active refresh tokens of current user' })
+    @ApiOperation({ summary: 'Revoke all active refresh tokens and access JWTs of current user' })
     logoutAll(@CurrentUser() user: AuthUser)
     {
         return this.sessionService.logoutAll(user.id);
@@ -126,5 +129,16 @@ export class AuthController
     resetPassword(@Body() dto: ResetPasswordDto)
     {
         return this.passwordResetService.resetPassword(dto.token, dto.newPassword);
+    }
+
+    @Post('set-password')
+    @RateLimit(5, 60)
+    @HttpCode(HttpStatus.OK)
+    @Header('Cache-Control', 'no-store')
+    @ApiBearerAuth('access-token')
+    @ApiOperation({ summary: 'Set initial password (OAuth-only accounts) or change existing password' })
+    setPassword(@CurrentUser() user: AuthUser, @Body() dto: SetPasswordDto)
+    {
+        return this.passwordResetService.setPassword(user.id, dto.newPassword, dto.currentPassword);
     }
 }

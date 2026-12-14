@@ -46,7 +46,22 @@ function resolveDeviceLabel(): string
     return `${Platform.OS}-${String(Platform.Version)}`;
 }
 
-const DEVICE_LABEL = resolveDeviceLabel();
+function sanitizeHeaderAscii(raw: string): string
+{
+    const cleaned = Array.from(raw.trim())
+        .filter((ch) =>
+        {
+            const code = ch.charCodeAt(0);
+            return code >= 32 && code <= 126;
+        })
+        .slice(0, 64)
+        .join('');
+    if (!cleaned)
+        return `${Platform.OS}-${String(Platform.Version)}`;
+    return cleaned;
+}
+
+const DEVICE_LABEL = sanitizeHeaderAscii(resolveDeviceLabel());
 
 export class ApiError extends Error
 {
@@ -70,6 +85,19 @@ export interface TokenPair
 {
     accessToken: string;
     refreshToken: string;
+}
+
+export function isValidTokenPair(raw: unknown): raw is TokenPair
+{
+    if (!raw || typeof raw !== 'object')
+        return false;
+    const candidate = raw as { accessToken?: unknown; refreshToken?: unknown };
+    return (
+        typeof candidate.accessToken === 'string'
+        && candidate.accessToken.trim().length > 0
+        && typeof candidate.refreshToken === 'string'
+        && candidate.refreshToken.trim().length > 0
+    );
 }
 
 // Bloque javascript:, data:, file://... (anti DOM XSS / open redirect via V.5 ou avatarUrl)
@@ -119,7 +147,11 @@ function extractMessage(payload: unknown, fallback: string): string
     if (typeof msg === 'string')
         return msg;
     if (Array.isArray(msg))
-        return msg.join('\n');
+    {
+        const lines = msg.filter((item): item is string => typeof item === 'string' && item.trim().length > 0);
+        if (lines.length > 0)
+            return lines.join('\n');
+    }
     return fallback;
 }
 
@@ -149,6 +181,7 @@ export async function apiRequest<T>(
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     let res: Response;
+    let text = '';
     try
     {
         res = await fetch(`${cleanBase}${path}`, {
@@ -157,12 +190,14 @@ export async function apiRequest<T>(
             body: rawBody,
             signal: controller.signal,
         });
+        if (res.status !== 204)
+            text = await res.text();
     }
     catch (err)
     {
         if (err instanceof Error && err.name === 'AbortError')
             throw new Error('Délai dépassé : le serveur ne répond pas.');
-        throw new Error('Impossible de joindre le serveur. Vérifie l URL du backend.');
+        throw new Error('Connexion au serveur impossible. Vérifie ta connexion réseau ou l\'adresse de l\'API.');
     }
     finally
     {
@@ -172,8 +207,8 @@ export async function apiRequest<T>(
     if (res.status === 204)
         return undefined as T;
 
-    const text = await res.text();
     let payload: unknown = null;
+    let jsonValid = true;
     try
     {
         if (text)
@@ -182,17 +217,30 @@ export async function apiRequest<T>(
     catch
     {
         payload = null;
+        jsonValid = false;
     }
 
     if (!res.ok)
+    {
+        if (res.status === 429)
+            throw new ApiError(429, 'Trop de tentatives. Patiente quelques secondes avant de réessayer.');
         throw new ApiError(res.status, extractMessage(payload, `Erreur HTTP ${res.status}`));
+    }
+
+    if (text && !jsonValid)
+        throw new Error('Réponse inattendue du serveur (format non JSON). Vérifie l\'adresse de l\'API.');
 
     return payload as T;
 }
 
 // Verrou anti-course : empêche 2 requêtes parallèles de faire tourner le même refreshToken
-// (sinon la reuse detection du backend révoquerait toute la famille de session !)
-let inFlightRefresh: { token: string; promise: Promise<TokenPair> } | null = null;
+// Clé = baseUrl + refreshToken pour éviter toute fuite lors d'un changement de serveur
+let inFlightRefresh: { key: string; promise: Promise<TokenPair> } | null = null;
+
+export function clearInFlightRefresh(): void
+{
+    inFlightRefresh = null;
+}
 
 async function refreshSessionOnce(
     baseUrl: string,
@@ -200,15 +248,19 @@ async function refreshSessionOnce(
     onTokensRefreshed: (next: TokenPair) => Promise<void>,
 ): Promise<TokenPair>
 {
-    if (inFlightRefresh && inFlightRefresh.token === refreshToken)
+    const cleanBase = normalizeBaseUrl(baseUrl);
+    const key = `${cleanBase}::${refreshToken}`;
+    if (inFlightRefresh && inFlightRefresh.key === key)
         return inFlightRefresh.promise;
 
     const promise = (async () =>
     {
-        const refreshed = await apiRequest<TokenPair>(baseUrl, '/auth/refresh', {
+        const refreshed = await apiRequest<unknown>(cleanBase, '/auth/refresh', {
             method: 'POST',
             body: { refreshToken },
         });
+        if (!isValidTokenPair(refreshed))
+            throw new ApiError(401, 'Réponse de rafraîchissement invalide.');
         const nextPair: TokenPair = {
             accessToken: refreshed.accessToken,
             refreshToken: refreshed.refreshToken,
@@ -217,7 +269,7 @@ async function refreshSessionOnce(
         return nextPair;
     })();
 
-    inFlightRefresh = { token: refreshToken, promise };
+    inFlightRefresh = { key, promise };
     try
     {
         return await promise;
@@ -229,18 +281,24 @@ async function refreshSessionOnce(
     }
 }
 
+export interface AuthRequestOptions extends Omit<RequestOptions, 'accessToken'>
+{
+    skipRefreshOn401?: (err: ApiError) => boolean;
+}
+
 export async function authRequest<T>(
     baseUrl: string,
     path: string,
     tokens: TokenPair,
     onTokensRefreshed: (next: TokenPair) => Promise<void>,
-    options: Omit<RequestOptions, 'accessToken'> = {},
+    options: AuthRequestOptions = {},
 ): Promise<T>
 {
+    const { skipRefreshOn401, ...reqOpts } = options;
     try
     {
         return await apiRequest<T>(baseUrl, path, {
-            ...options,
+            ...reqOpts,
             accessToken: tokens.accessToken,
         });
     }
@@ -248,10 +306,12 @@ export async function authRequest<T>(
     {
         if (!(err instanceof ApiError) || err.status !== 401)
             throw err;
+        if (skipRefreshOn401 && skipRefreshOn401(err))
+            throw err;
 
         const nextPair = await refreshSessionOnce(baseUrl, tokens.refreshToken, onTokensRefreshed);
         return apiRequest<T>(baseUrl, path, {
-            ...options,
+            ...reqOpts,
             accessToken: nextPair.accessToken,
         });
     }

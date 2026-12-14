@@ -37,6 +37,7 @@ describe('toProfileResponse (V.1 & V.6 isolation)', () => {
     expect(res.privateInfo).toEqual({ phoneNumber: '+33612345678' });
     expect(res.friendsInfo).toEqual({ city: 'Paris' });
     expect(res.musicPreferences).toEqual({ genres: ['Techno'] });
+    expect(res.hasPassword).toBe(true);
     expect((res as unknown as Record<string, unknown>).passwordHash).toBeUndefined();
   });
 
@@ -45,6 +46,7 @@ describe('toProfileResponse (V.1 & V.6 isolation)', () => {
     expect(res.friendsInfo).toEqual({ city: 'Paris' });
     expect(res.privateInfo).toBeUndefined();
     expect(res.email).toBeUndefined();
+    expect(res.hasPassword).toBeUndefined();
     expect((res as unknown as Record<string, unknown>).passwordHash).toBeUndefined();
   });
 

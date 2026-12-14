@@ -33,16 +33,29 @@ export function VerifyEmailScreen({
     onBackToLogin,
 }: VerifyEmailScreenProps)
 {
-    const didAutoVerify = useRef(false);
+    const didAutoVerify = useRef('');
     const [token, setToken] = useState(initialToken);
     const [email, setEmail] = useState(initialEmail);
     const [showResend, setShowResend] = useState(false);
+    const [verified, setVerified] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
 
+    useEffect(() =>
+    {
+        if (initialEmail)
+            setEmail(initialEmail);
+    }, [initialEmail]);
+
     async function verifyWithToken(rawToken: string)
     {
+        const extracted = extractQueryToken(rawToken);
+        if (!extracted)
+        {
+            setError('Colle le code ou le lien reçu par email.');
+            return;
+        }
         setLoading(true);
         setError('');
         setSuccess('');
@@ -50,9 +63,10 @@ export function VerifyEmailScreen({
         {
             const res = await apiRequest<{ message: string }>(apiUrl, '/auth/verify-email', {
                 method: 'POST',
-                body: { token: extractQueryToken(rawToken) },
+                body: { token: extracted },
             });
             setToken('');
+            setVerified(true);
             setSuccess(res.message);
         }
         catch (err)
@@ -60,7 +74,7 @@ export function VerifyEmailScreen({
             if (err instanceof Error)
                 setError(err.message);
             else
-                setError('Token invalide ou expiré');
+                setError('Code invalide ou expiré.');
         }
         finally
         {
@@ -68,15 +82,16 @@ export function VerifyEmailScreen({
         }
     }
 
-    // Clic direct depuis le mail Mailpit (?token=...) -> 1 seule validation auto (safe en StrictMode)
+    // Clic direct depuis le mail (?token=...) -> 1 seule validation auto par token
     useEffect(() =>
     {
-        if (initialToken !== '' && !didAutoVerify.current)
+        if (initialToken !== '' && didAutoVerify.current !== initialToken)
         {
-            didAutoVerify.current = true;
+            didAutoVerify.current = initialToken;
+            setToken(initialToken);
             void verifyWithToken(initialToken);
         }
-    }, []);
+    }, [initialToken]);
 
     async function handleVerify()
     {
@@ -89,14 +104,21 @@ export function VerifyEmailScreen({
     {
         if (loading)
             return;
+        const cleanEmail = email.trim().toLowerCase();
+        if (!cleanEmail)
+        {
+            setError('Entre ton adresse email pour renvoyer le lien.');
+            return;
+        }
         setLoading(true);
         setError('');
         setSuccess('');
+        setVerified(false);
         try
         {
             const res = await apiRequest<{ message: string }>(apiUrl, '/auth/resend-verification', {
                 method: 'POST',
-                body: { email: email.trim().toLowerCase() },
+                body: { email: cleanEmail },
             });
             setSuccess(res.message);
             setShowResend(false);
@@ -139,18 +161,26 @@ export function VerifyEmailScreen({
         );
     }
 
+    let loginActionLabel: string | undefined;
+    let loginActionHandler: (() => void) | undefined;
+    if (verified)
+    {
+        loginActionLabel = 'Se connecter →';
+        loginActionHandler = onBackToLogin;
+    }
+
     return (
         <View style={styles.card}>
             <Text style={styles.title}>Vérifier mon email</Text>
             <Text style={styles.subtitle}>
-                Clique sur le bouton dans le mail reçu (Mailpit :8025) ou colle le code ci-dessous.
+                Clique sur le bouton dans le mail reçu ou colle le code ci-dessous.
             </Text>
             <AlertBanner
                 kind="success"
                 message={success}
                 onDismiss={() => setSuccess('')}
-                actionLabel="Se connecter →"
-                onAction={onBackToLogin}
+                actionLabel={loginActionLabel}
+                onAction={loginActionHandler}
             />
             <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
             <Field

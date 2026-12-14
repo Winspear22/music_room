@@ -26,9 +26,9 @@ interface HomeScreenProps
 }
 
 const UPCOMING_FEATURES: Array<{ tab: UpcomingTab; title: string; desc: string; ready: boolean }> = [
-    { tab: 'friends', title: 'Amis & Profils (V.1)', desc: 'Recherche, demandes, blocage mutuel et profils 4 niveaux', ready: true },
-    { tab: 'rooms', title: 'Salles & Votes (V.2.1)', desc: 'Événements musicaux et votes en direct pour le prochain morceau', ready: false },
-    { tab: 'playlists', title: 'Playlists collaboratives (V.2.3)', desc: 'Édition multi-utilisateurs de playlists en temps réel', ready: false },
+    { tab: 'friends', title: 'Amis & Profils', desc: 'Recherche, demandes, blocage mutuel et profils par visibilité', ready: true },
+    { tab: 'rooms', title: 'Salles & Votes', desc: 'Événements musicaux et votes en direct pour le prochain morceau', ready: false },
+    { tab: 'playlists', title: 'Playlists collaboratives', desc: 'Édition multi-utilisateurs de playlists en temps réel', ready: false },
 ];
 
 export function HomeScreen({
@@ -79,7 +79,12 @@ export function HomeScreen({
                 {
                     let statusTag = <Text style={styles.metaLink}>Bientôt →</Text>;
                     if (item.ready)
-                        statusTag = <Text style={styles.inlineLink}>Ouvrir →</Text>;
+                    {
+                        if (isAuthenticated)
+                            statusTag = <Text style={styles.inlineLink}>Ouvrir →</Text>;
+                        else
+                            statusTag = <Text style={styles.inlineLink}>Connexion →</Text>;
+                    }
                     return (
                         <Pressable
                             key={item.tab}

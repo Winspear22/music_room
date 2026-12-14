@@ -6,11 +6,11 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 07:05:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 07:05:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 04:55:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View, type ViewStyle } from 'react-native';
 import { authRequest, type TokenPair } from '../api/client';
 import { confirmAction } from '../api/confirm';
@@ -23,6 +23,7 @@ import {
     type OAuthProvider,
     startOAuthLink,
 } from '../api/oauth';
+import { AlertBanner } from '../components/AlertBanner';
 import { SimpleButton } from '../components/SimpleButton';
 import { UserAvatar } from '../components/UserAvatar';
 import { styles } from '../styles/styles';
@@ -60,8 +61,8 @@ function getProviderTip(provider: OAuthProvider | null): string
     if (provider === 'facebook')
         return 'Astuce : si Facebook reprend automatiquement le même profil, change de compte sur facebook.com dans un autre onglet puis réessaie.';
     if (provider === '42')
-        return 'Astuce : si l Intra 42 reprend automatiquement la même session, déconnecte-toi sur profile.intra.42.fr puis réessaie.';
-    return 'Astuce : vérifie que le compte externe choisi n est pas déjà associé à un autre profil Music Room.';
+        return 'Astuce : si l\'Intra 42 reprend automatiquement la même session, déconnecte-toi sur profile.intra.42.fr puis réessaie.';
+    return 'Astuce : vérifie que le compte externe choisi n\'est pas déjà associé à un autre profil Music Room.';
 }
 
 export function LinkAccountScreen({
@@ -75,72 +76,86 @@ export function LinkAccountScreen({
     onBackToProfile,
 }: LinkAccountScreenProps)
 {
+    const tokensRef = useRef<TokenPair>(tokens);
+    tokensRef.current = tokens;
+    const mountedRef = useRef(true);
+
     const [account, setAccount] = useState<ActiveAccountSummary | null>(null);
     const [linkedProviders, setLinkedProviders] = useState<OAuthProvider[]>([]);
     const [issue, setIssue] = useState<OAuthLinkIssue>(initialIssue);
+    const [loadError, setLoadError] = useState('');
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
+
+    useEffect(() =>
+    {
+        mountedRef.current = true;
+        return () =>
+        {
+            mountedRef.current = false;
+        };
+    }, []);
 
     useEffect(() =>
     {
         setIssue(initialIssue);
     }, [initialIssue]);
 
+    async function syncTokens(next: TokenPair): Promise<void>
+    {
+        tokensRef.current = next;
+        await onTokensRefreshed(next);
+    }
+
+    async function loadCurrentAccount(): Promise<void>
+    {
+        setLoading(true);
+        setLoadError('');
+        try
+        {
+            const [me, providers] = await Promise.all([
+                authRequest<ActiveAccountSummary>(apiUrl, '/users/me', tokensRef.current, syncTokens),
+                getLinkedProviders(apiUrl, tokensRef.current, syncTokens),
+            ]);
+            if (!mountedRef.current)
+                return;
+            setAccount(me);
+            setLinkedProviders(providers);
+        }
+        catch (err)
+        {
+            if (!mountedRef.current)
+                return;
+            if (isSessionExpiredError(err))
+            {
+                await onSessionExpired();
+                return;
+            }
+            if (err instanceof Error)
+                setLoadError(err.message);
+            else
+                setLoadError('Impossible de charger les informations de ton compte actif.');
+        }
+        finally
+        {
+            if (mountedRef.current)
+                setLoading(false);
+        }
+    }
+
     useEffect(() =>
     {
-        let active = true;
-        async function loadCurrentAccount()
-        {
-            setLoading(true);
-            try
-            {
-                let activeTokens = tokens;
-                async function trackRefresh(next: TokenPair): Promise<void>
-                {
-                    activeTokens = next;
-                    await onTokensRefreshed(next);
-                }
-                const me = await authRequest<ActiveAccountSummary>(
-                    apiUrl,
-                    '/users/me',
-                    activeTokens,
-                    trackRefresh,
-                );
-                const providers = await getLinkedProviders(apiUrl, activeTokens, trackRefresh);
-                if (!active)
-                    return;
-                setAccount(me);
-                setLinkedProviders(providers);
-            }
-            catch (err)
-            {
-                if (!active)
-                    return;
-                if (isSessionExpiredError(err))
-                {
-                    await onSessionExpired();
-                    return;
-                }
-            }
-            finally
-            {
-                if (active)
-                    setLoading(false);
-            }
-        }
         void loadCurrentAccount();
-        return () =>
-        {
-            active = false;
-        };
     }, [apiUrl]);
 
     async function handleRetryLink(provider: OAuthProvider)
     {
+        if (busy)
+            return;
         setBusy(true);
         try
         {
-            const result = await startOAuthLink(apiUrl, provider, tokens, onTokensRefreshed);
+            const result = await startOAuthLink(apiUrl, provider, tokensRef.current, syncTokens);
             if (!result || result.cancelled)
                 return;
             if (result.linked)
@@ -149,10 +164,15 @@ export function LinkAccountScreen({
                 return;
             }
             if (result.issue)
+            {
                 setIssue(result.issue);
+                void loadCurrentAccount();
+            }
         }
         catch (err)
         {
+            if (!mountedRef.current)
+                return;
             if (isSessionExpiredError(err))
             {
                 await onSessionExpired();
@@ -162,7 +182,8 @@ export function LinkAccountScreen({
         }
         finally
         {
-            setBusy(false);
+            if (mountedRef.current)
+                setBusy(false);
         }
     }
 
@@ -172,7 +193,7 @@ export function LinkAccountScreen({
             return;
         const confirmed = await confirmAction(
             'Changer de compte Music Room ?',
-            'Tu vas être déconnecté de ta session actuelle pour pouvoir te connecter à l autre compte.',
+            'Tu vas être déconnecté de ta session actuelle pour pouvoir te connecter à l\'autre compte.',
         );
         if (!confirmed)
             return;
@@ -183,7 +204,8 @@ export function LinkAccountScreen({
         }
         finally
         {
-            setBusy(false);
+            if (mountedRef.current)
+                setBusy(false);
         }
     }
 
@@ -230,6 +252,18 @@ export function LinkAccountScreen({
                     </View>
                 )}
 
+                {!loading && loadError !== '' && (
+                    <View>
+                        <AlertBanner
+                            kind="error"
+                            message={loadError}
+                            onDismiss={() => setLoadError('')}
+                            actionLabel="Réessayer"
+                            onAction={() => void loadCurrentAccount()}
+                        />
+                    </View>
+                )}
+
                 {!loading && account && (
                     <View style={styles.sessionIdentityRow}>
                         <UserAvatar
@@ -245,7 +279,7 @@ export function LinkAccountScreen({
                     </View>
                 )}
 
-                {!loading && (
+                {!loading && account && (
                     <View style={styles.sessionBadgesRow}>
                         {linkedProviders.map((provider) => (
                             <View key={provider} style={styles.badgeLinked}>
@@ -263,7 +297,7 @@ export function LinkAccountScreen({
                 )}
 
                 <Text style={styles.sessionSub}>
-                    Cette page sert uniquement à associer un compte externe à ton profil ci-dessus. Aucune donnée n a été modifiée.
+                    Cette page sert uniquement à associer un compte externe à ton profil ci-dessus. Aucune donnée n'a été modifiée.
                 </Text>
             </View>
 
@@ -275,71 +309,73 @@ export function LinkAccountScreen({
                 </View>
             </View>
 
-            <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>Choisir le compte à lier</Text>
-                <Text style={styles.sectionSub}>
-                    Sélectionne le service externe à associer à {headingName} :
-                </Text>
+            {account && (
+                <View style={styles.sectionCard}>
+                    <Text style={styles.sectionTitle}>Choisir le compte à lier</Text>
+                    <Text style={styles.sectionSub}>
+                        Sélectionne le service externe à associer à {headingName} :
+                    </Text>
 
-                {PROVIDERS.map((item) =>
-                {
-                    const isLinked = linkedProviders.includes(item.id);
-                    const isFailedTarget = issue.provider === item.id;
-                    let rowStyle: ViewStyle = styles.listRow;
-                    if (isFailedTarget && !isLinked)
-                        rowStyle = styles.linkRowHighlight;
-
-                    let buttonTitle = `Lier ${item.name}`;
-                    let buttonVariant: 'primary' | 'outline' = 'outline';
-                    if (isFailedTarget)
+                    {PROVIDERS.map((item) =>
                     {
-                        buttonVariant = 'primary';
-                        if (issue.reason === 'already_linked_other')
-                            buttonTitle = `Autre compte ${item.name}`;
-                        else
-                            buttonTitle = `Réessayer ${item.name}`;
-                    }
+                        const isLinked = linkedProviders.includes(item.id);
+                        const isFailedTarget = issue.provider === item.id;
+                        let rowStyle: ViewStyle = styles.listRow;
+                        if (isFailedTarget && !isLinked)
+                            rowStyle = styles.linkRowHighlight;
 
-                    let statusText = item.desc;
-                    if (isLinked)
-                        statusText = 'Déjà associé à ta session actuelle';
-                    else if (isFailedTarget && issue.reason === 'already_linked_other')
-                        statusText = 'Le compte choisi appartient déjà à un autre profil';
+                        let buttonTitle = `Lier ${item.name}`;
+                        let buttonVariant: 'primary' | 'outline' = 'outline';
+                        if (isFailedTarget)
+                        {
+                            buttonVariant = 'primary';
+                            if (issue.reason === 'already_linked_other')
+                                buttonTitle = `Autre compte ${item.name}`;
+                            else
+                                buttonTitle = `Réessayer ${item.name}`;
+                        }
 
-                    return (
-                        <View key={item.id} style={rowStyle}>
-                            <View style={styles.listRowText}>
-                                <Text style={styles.listRowTitle}>{item.name}</Text>
-                                <Text style={styles.listRowSub}>{statusText}</Text>
-                            </View>
-                            {isLinked && (
-                                <View style={styles.badgeLinked}>
-                                    <Text style={styles.badgeLinkedText}>✓ Lié</Text>
+                        let statusText = item.desc;
+                        if (isLinked)
+                            statusText = 'Déjà associé à ta session actuelle';
+                        else if (isFailedTarget && issue.reason === 'already_linked_other')
+                            statusText = 'Le compte choisi appartient déjà à un autre profil';
+
+                        return (
+                            <View key={item.id} style={rowStyle}>
+                                <View style={styles.listRowText}>
+                                    <Text style={styles.listRowTitle}>{item.name}</Text>
+                                    <Text style={styles.listRowSub}>{statusText}</Text>
                                 </View>
-                            )}
-                            {!isLinked && (
-                                <SimpleButton
-                                    title={buttonTitle}
-                                    onPress={() => handleRetryLink(item.id)}
-                                    disabled={busy}
-                                    variant={buttonVariant}
-                                    compact
-                                />
-                            )}
-                        </View>
-                    );
-                })}
+                                {isLinked && (
+                                    <View style={styles.badgeLinked}>
+                                        <Text style={styles.badgeLinkedText}>✓ Lié</Text>
+                                    </View>
+                                )}
+                                {!isLinked && (
+                                    <SimpleButton
+                                        title={buttonTitle}
+                                        onPress={() => handleRetryLink(item.id)}
+                                        disabled={busy}
+                                        variant={buttonVariant}
+                                        compact
+                                    />
+                                )}
+                            </View>
+                        );
+                    })}
 
-                <View style={styles.profileActionsRow}>
-                    <SimpleButton
-                        title="Retourner sur mon profil"
-                        onPress={onBackToProfile}
-                        disabled={busy}
-                        variant="outline"
-                        compact
-                    />
+                    <View style={styles.profileActionsRow}>
+                        <SimpleButton
+                            title="Retourner sur mon profil"
+                            onPress={onBackToProfile}
+                            disabled={busy}
+                            variant="outline"
+                            compact
+                        />
+                    </View>
                 </View>
-            </View>
+            )}
 
             {showSwitchCard && (
                 <View style={styles.switchAccountCard}>
@@ -347,7 +383,7 @@ export function LinkAccountScreen({
                         Tu voulais plutôt ouvrir cet autre compte ?
                     </Text>
                     <Text style={styles.switchAccountText}>
-                        Si tu souhaites basculer sur le compte Music Room déjà relié à cet accès externe, déconnecte-toi d abord de ta session actuelle.
+                        Si tu souhaites basculer sur le compte Music Room déjà relié à cet accès externe, déconnecte-toi d'abord de ta session actuelle.
                     </Text>
                     <View style={styles.profileActionsRow}>
                         <SimpleButton

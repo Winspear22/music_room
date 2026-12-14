@@ -16,6 +16,7 @@ import type { Response } from 'express';
 import { DataSource } from 'typeorm';
 import { RedisService } from '../redis/redis.service.js';
 import { Public } from '../common/decorators/public.decorator.js';
+import { RateLimit } from '../common/decorators/rate-limit.decorator.js';
 
 
 
@@ -31,6 +32,7 @@ export class HealthController {
   ) {}
 
   @Get()
+  @RateLimit(60, 60)
   @ApiOperation({ summary: 'Check PostgreSQL and Redis connectivity' })
   @ApiResponse({ status: 200, description: 'All dependencies are healthy' })
   @ApiResponse({ status: 503, description: 'One or more dependencies are down' })

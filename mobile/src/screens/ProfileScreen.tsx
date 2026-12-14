@@ -10,9 +10,9 @@
 /*                                                                            */
 /* ************************************************************************** */
 
-import { useEffect, useState } from 'react';
-import { Image, Text, View } from 'react-native';
-import { ApiError, authRequest, isHttpUrl, type TokenPair } from '../api/client';
+import { useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+import { ApiError, authRequest, type TokenPair } from '../api/client';
 import { confirmAction } from '../api/confirm';
 import {
     buildLinkIssueFromError,
@@ -27,7 +27,9 @@ import {
 } from '../api/oauth';
 import { AlertBanner } from '../components/AlertBanner';
 import { EditableRow } from '../components/EditableRow';
+import { Field } from '../components/Field';
 import { SimpleButton } from '../components/SimpleButton';
+import { UserAvatar } from '../components/UserAvatar';
 import { styles } from '../styles/styles';
 
 type ProfileFieldKey =
@@ -50,6 +52,7 @@ interface UserProfile
     username: string;
     email?: string;
     isEmailVerified?: boolean;
+    hasPassword?: boolean;
     displayName: string | null;
     avatarUrl: string | null;
     bio: string | null;
@@ -125,12 +128,6 @@ function buildPatchBody(field: ProfileFieldKey, raw: string): Record<string, unk
     return { musicPreferences: { moods: parseList(raw) } };
 }
 
-function getInitials(profile: UserProfile): string
-{
-    const source = profile.displayName || profile.username;
-    return source.slice(0, 2).toUpperCase();
-}
-
 export function ProfileScreen({
     apiUrl,
     tokens,
@@ -143,10 +140,16 @@ export function ProfileScreen({
     onLinkIssue,
 }: ProfileScreenProps)
 {
+    const tokensRef = useRef<TokenPair>(tokens);
+    tokensRef.current = tokens;
+    const mountedRef = useRef(true);
+
     const [profile, setProfile] = useState<UserProfile | null>(null);
     const [linkedProviders, setLinkedProviders] = useState<OAuthProvider[]>([]);
     const [editingField, setEditingField] = useState<ProfileFieldKey | null>(null);
-    const [avatarFailed, setAvatarFailed] = useState(false);
+    const [showPasswordForm, setShowPasswordForm] = useState(false);
+    const [currentPassword, setCurrentPassword] = useState('');
+    const [newPassword, setNewPassword] = useState('');
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState(initialError);
@@ -154,73 +157,49 @@ export function ProfileScreen({
 
     useEffect(() =>
     {
-        async function loadProfile()
+        mountedRef.current = true;
+        return () =>
         {
-            setLoading(true);
-            try
-            {
-                let activeTokens = tokens;
-                async function trackRefresh(next: TokenPair): Promise<void>
-                {
-                    activeTokens = next;
-                    await onTokensRefreshed(next);
-                }
-                const data = await authRequest<UserProfile>(
-                    apiUrl,
-                    '/users/me',
-                    activeTokens,
-                    trackRefresh,
-                );
-                const linked = await getLinkedProviders(apiUrl, activeTokens, trackRefresh);
-                setProfile(data);
-                setAvatarFailed(false);
-                setLinkedProviders(linked);
-            }
-            catch (err)
-            {
-                if (err instanceof ApiError && err.status === 401)
-                {
-                    await onSessionExpired();
-                    return;
-                }
-                if (err instanceof Error)
-                    setError(err.message);
-                else
-                    setError('Impossible de charger le profil');
-            }
-            finally
-            {
-                setLoading(false);
-            }
-        }
-        void loadProfile();
+            mountedRef.current = false;
+        };
     }, []);
 
-    async function handleSaveField(field: ProfileFieldKey, nextValue: string)
+    useEffect(() =>
     {
-        setBusy(true);
-        setError('');
-        setSuccess('');
+        if (initialNotice)
+            setSuccess(initialNotice);
+    }, [initialNotice]);
+
+    useEffect(() =>
+    {
+        if (initialError)
+            setError(initialError);
+    }, [initialError]);
+
+    async function syncTokens(next: TokenPair): Promise<void>
+    {
+        tokensRef.current = next;
+        await onTokensRefreshed(next);
+    }
+
+    async function loadProfile(): Promise<void>
+    {
+        setLoading(true);
         try
         {
-            const updated = await authRequest<UserProfile>(
-                apiUrl,
-                '/users/me',
-                tokens,
-                onTokensRefreshed,
-                {
-                    method: 'PATCH',
-                    body: buildPatchBody(field, nextValue),
-                },
-            );
-            setProfile(updated);
-            if (field === 'avatarUrl')
-                setAvatarFailed(false);
-            setEditingField(null);
-            setSuccess('Modification enregistrée !');
+            const [data, linked] = await Promise.all([
+                authRequest<UserProfile>(apiUrl, '/users/me', tokensRef.current, syncTokens),
+                getLinkedProviders(apiUrl, tokensRef.current, syncTokens),
+            ]);
+            if (!mountedRef.current)
+                return;
+            setProfile(data);
+            setLinkedProviders(linked);
         }
         catch (err)
         {
+            if (!mountedRef.current)
+                return;
             if (err instanceof ApiError && err.status === 401)
             {
                 await onSessionExpired();
@@ -229,23 +208,77 @@ export function ProfileScreen({
             if (err instanceof Error)
                 setError(err.message);
             else
-                setError('Erreur lors de la sauvegarde');
+                setError('Impossible de charger le profil.');
         }
         finally
         {
-            setBusy(false);
+            if (mountedRef.current)
+                setLoading(false);
         }
     }
 
-    async function handleLink(provider: OAuthProvider)
+    useEffect(() =>
     {
+        void loadProfile();
+    }, [apiUrl]);
+
+    async function handleSaveField(field: ProfileFieldKey, nextValue: string)
+    {
+        if (busy)
+            return;
         setBusy(true);
         setError('');
         setSuccess('');
         try
         {
-            const result = await startOAuthLink(apiUrl, provider, tokens, onTokensRefreshed);
-            if (!result || result.cancelled)
+            const updated = await authRequest<UserProfile>(
+                apiUrl,
+                '/users/me',
+                tokensRef.current,
+                syncTokens,
+                {
+                    method: 'PATCH',
+                    body: buildPatchBody(field, nextValue),
+                },
+            );
+            if (!mountedRef.current)
+                return;
+            setProfile(updated);
+            setEditingField(null);
+            setSuccess('Modification enregistrée !');
+        }
+        catch (err)
+        {
+            if (!mountedRef.current)
+                return;
+            if (err instanceof ApiError && err.status === 401)
+            {
+                await onSessionExpired();
+                return;
+            }
+            if (err instanceof Error)
+                setError(err.message);
+            else
+                setError('Erreur lors de la sauvegarde.');
+        }
+        finally
+        {
+            if (mountedRef.current)
+                setBusy(false);
+        }
+    }
+
+    async function handleLink(provider: OAuthProvider)
+    {
+        if (busy)
+            return;
+        setBusy(true);
+        setError('');
+        setSuccess('');
+        try
+        {
+            const result = await startOAuthLink(apiUrl, provider, tokensRef.current, syncTokens);
+            if (!result || result.cancelled || !mountedRef.current)
                 return;
             if (result.linked)
             {
@@ -264,21 +297,34 @@ export function ProfileScreen({
         }
         catch (err)
         {
+            if (!mountedRef.current)
+                return;
             if (isSessionExpiredError(err))
             {
                 await onSessionExpired();
+                return;
+            }
+            if (!(err instanceof ApiError) || err.status === 429)
+            {
+                if (err instanceof Error)
+                    setError(err.message);
+                else
+                    setError(`Impossible de lier ${formatProviderLabel(provider)}.`);
                 return;
             }
             onLinkIssue(buildLinkIssueFromError(err, provider));
         }
         finally
         {
-            setBusy(false);
+            if (mountedRef.current)
+                setBusy(false);
         }
     }
 
     async function handleUnlink(provider: OAuthProvider, label: string)
     {
+        if (busy)
+            return;
         const confirmed = await confirmAction(
             `Délier ${label} ?`,
             'Tu ne pourras plus te connecter avec ce compte tant que tu ne le lies pas à nouveau.',
@@ -291,12 +337,16 @@ export function ProfileScreen({
         setSuccess('');
         try
         {
-            await unlinkOAuthProvider(apiUrl, provider, tokens, onTokensRefreshed);
+            await unlinkOAuthProvider(apiUrl, provider, tokensRef.current, syncTokens);
+            if (!mountedRef.current)
+                return;
             setLinkedProviders((prev) => prev.filter((item) => item !== provider));
             setSuccess(`Compte ${label} délié.`);
         }
         catch (err)
         {
+            if (!mountedRef.current)
+                return;
             if (err instanceof ApiError && err.status === 401)
             {
                 await onSessionExpired();
@@ -305,11 +355,90 @@ export function ProfileScreen({
             if (err instanceof Error)
                 setError(formatUnlinkError(err.message, label));
             else
-                setError(`Impossible de délier ${label}`);
+                setError(`Impossible de délier ${label}.`);
         }
         finally
         {
-            setBusy(false);
+            if (mountedRef.current)
+                setBusy(false);
+        }
+    }
+
+    async function handleSetPassword()
+    {
+        if (busy || !profile)
+            return;
+        if (profile.hasPassword && !currentPassword)
+        {
+            setError('Entre ton mot de passe actuel.');
+            return;
+        }
+        if (!newPassword)
+        {
+            setError('Entre un nouveau mot de passe.');
+            return;
+        }
+        if (profile.hasPassword)
+        {
+            const confirmed = await confirmAction(
+                'Changer ton mot de passe ?',
+                'Toutes tes sessions actives (téléphones et navigateurs) seront déconnectées par sécurité.',
+            );
+            if (!confirmed)
+                return;
+        }
+
+        setBusy(true);
+        setError('');
+        setSuccess('');
+        try
+        {
+            const body: Record<string, string> = { newPassword };
+            if (profile.hasPassword)
+                body.currentPassword = currentPassword;
+            const res = await authRequest<{ message: string; sessionsRevoked: boolean }>(
+                apiUrl,
+                '/auth/set-password',
+                tokensRef.current,
+                syncTokens,
+                { method: 'POST', body },
+            );
+            if (!mountedRef.current)
+                return;
+            setCurrentPassword('');
+            setNewPassword('');
+            setShowPasswordForm(false);
+            if (res.sessionsRevoked)
+            {
+                await onLogoutAll();
+                return;
+            }
+            setProfile((prev) =>
+            {
+                if (!prev)
+                    return prev;
+                return { ...prev, hasPassword: true };
+            });
+            setSuccess('Mot de passe défini ! Tu peux maintenant te connecter avec email + mot de passe ou délier tes comptes OAuth.');
+        }
+        catch (err)
+        {
+            if (!mountedRef.current)
+                return;
+            if (err instanceof ApiError && err.status === 401)
+            {
+                await onSessionExpired();
+                return;
+            }
+            if (err instanceof Error)
+                setError(err.message);
+            else
+                setError('Impossible de mettre à jour le mot de passe.');
+        }
+        finally
+        {
+            if (mountedRef.current)
+                setBusy(false);
         }
     }
 
@@ -337,52 +466,70 @@ export function ProfileScreen({
     if (loading)
         return <Text style={styles.footerText}>Chargement du profil...</Text>;
 
-    let headerCard = null;
-    if (profile)
+    if (!profile)
     {
-        let verifiedBadge = null;
-        if (profile.isEmailVerified)
-        {
-            verifiedBadge = (
-                <View style={styles.badgeOk}>
-                    <Text style={styles.badgeOkText}>Vérifié</Text>
-                </View>
-            );
-        }
-
-        let avatarContent = <Text style={styles.avatarText}>{getInitials(profile)}</Text>;
-        if (profile.avatarUrl && isHttpUrl(profile.avatarUrl) && !avatarFailed)
-        {
-            avatarContent = (
-                <Image
-                    source={{ uri: profile.avatarUrl }}
-                    style={styles.avatarImage}
-                    onError={() => setAvatarFailed(true)}
-                />
-            );
-        }
-
-        headerCard = (
-            <View style={styles.sectionCard}>
-                <View style={styles.profileHeader}>
-                    <View style={styles.avatar}>{avatarContent}</View>
-                    <View style={styles.profileMeta}>
-                        <Text style={styles.profileName}>
-                            {profile.displayName || profile.username}
-                        </Text>
-                        <Text style={styles.profileHandle}>
-                            @{profile.username} · {profile.email}
-                        </Text>
+        return (
+            <View style={styles.settingsWrap}>
+                <View style={styles.sectionCard}>
+                    <AlertBanner
+                        kind="error"
+                        message={error || 'Impossible de charger ton profil.'}
+                        onDismiss={() => setError('')}
+                    />
+                    <View style={styles.profileActionsRow}>
+                        <SimpleButton title="Réessayer" onPress={() => void loadProfile()} compact />
                     </View>
-                    {verifiedBadge}
                 </View>
             </View>
         );
     }
 
-    const genres = profile?.musicPreferences?.genres ?? [];
-    const artists = profile?.musicPreferences?.artists ?? [];
-    const moods = profile?.musicPreferences?.moods ?? [];
+    let verifiedBadge = null;
+    if (profile.isEmailVerified)
+    {
+        verifiedBadge = (
+            <View style={styles.badgeOk}>
+                <Text style={styles.badgeOkText}>Vérifié</Text>
+            </View>
+        );
+    }
+
+    let handleMeta = `@${profile.username}`;
+    if (profile.email)
+        handleMeta = `${handleMeta} · ${profile.email}`;
+
+    const headerCard = (
+        <View style={styles.sectionCard}>
+            <View style={styles.profileHeader}>
+                <UserAvatar
+                    username={profile.username}
+                    displayName={profile.displayName}
+                    avatarUrl={profile.avatarUrl}
+                />
+                <View style={styles.profileMeta}>
+                    <Text style={styles.profileName}>
+                        {profile.displayName || profile.username}
+                    </Text>
+                    <Text style={styles.profileHandle}>{handleMeta}</Text>
+                </View>
+                {verifiedBadge}
+            </View>
+        </View>
+    );
+
+    const genres = profile.musicPreferences?.genres ?? [];
+    const artists = profile.musicPreferences?.artists ?? [];
+    const moods = profile.musicPreferences?.moods ?? [];
+
+    let passwordActionLabel = 'Définir';
+    let passwordSubtitle = 'Aucun mot de passe défini (compte 100 % OAuth) — définis-en un pour pouvoir délier tes comptes.';
+    if (profile.hasPassword)
+    {
+        passwordActionLabel = 'Changer';
+        passwordSubtitle = 'Modifie ton mot de passe actuel ou demande un lien par email.';
+    }
+    if (showPasswordForm)
+        passwordActionLabel = 'Fermer';
 
     return (
         <View style={styles.settingsWrap}>
@@ -393,7 +540,7 @@ export function ProfileScreen({
             <View style={styles.sectionCard}>
                 <Text style={styles.sectionTitle}>Informations du profil</Text>
                 <Text style={styles.sectionSub}>
-                    Clique sur Modifier pour éditer un champ (4 niveaux de visibilité V.1).
+                    Clique sur Modifier pour éditer un champ selon son niveau de visibilité.
                 </Text>
 
                 <Text style={styles.groupLabel}>Public</Text>
@@ -584,15 +731,58 @@ export function ProfileScreen({
                 <View style={styles.listRow}>
                     <View style={styles.listRowText}>
                         <Text style={styles.listRowTitle}>Mot de passe</Text>
-                        <Text style={styles.listRowSub}>Reçois un lien de réinitialisation par mail</Text>
+                        <Text style={styles.listRowSub}>{passwordSubtitle}</Text>
                     </View>
                     <SimpleButton
-                        title="Réinitialiser"
-                        onPress={() => onGoReset(profile?.email ?? '')}
+                        title={passwordActionLabel}
+                        onPress={() => setShowPasswordForm(!showPasswordForm)}
+                        disabled={busy}
                         variant="outline"
                         compact
                     />
                 </View>
+                {showPasswordForm && (
+                    <View style={styles.resendWrap}>
+                        {profile.hasPassword && (
+                            <Field
+                                label="Mot de passe actuel"
+                                value={currentPassword}
+                                onChangeText={setCurrentPassword}
+                                placeholder="••••••••••"
+                                autoCapitalize="none"
+                                secureTextEntry
+                                returnKeyType="next"
+                            />
+                        )}
+                        <Field
+                            label="Nouveau mot de passe"
+                            value={newPassword}
+                            onChangeText={setNewPassword}
+                            placeholder="10+ car., Maj, min, chiffre, spécial"
+                            autoCapitalize="none"
+                            secureTextEntry
+                            returnKeyType="done"
+                            onSubmitEditing={handleSetPassword}
+                        />
+                        <View style={styles.profileActionsRow}>
+                            <SimpleButton
+                                title="Enregistrer le mot de passe"
+                                onPress={handleSetPassword}
+                                loading={busy}
+                                compact
+                            />
+                            {profile.hasPassword && (
+                                <SimpleButton
+                                    title="Mot de passe oublié ?"
+                                    onPress={() => onGoReset(profile.email ?? '')}
+                                    disabled={busy}
+                                    variant="outline"
+                                    compact
+                                />
+                            )}
+                        </View>
+                    </View>
+                )}
                 <View style={styles.listRow}>
                     <View style={styles.listRowText}>
                         <Text style={styles.listRowTitle}>Appareils connectés</Text>
@@ -601,6 +791,7 @@ export function ProfileScreen({
                     <SimpleButton
                         title="Tout déconnecter"
                         onPress={handleConfirmLogoutAll}
+                        disabled={busy}
                         variant="danger"
                         compact
                     />

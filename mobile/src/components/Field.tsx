@@ -10,9 +10,11 @@
 /*                                                                            */
 /* ************************************************************************** */
 
-import { useState } from 'react';
+import { type ComponentRef, type RefObject, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { styles } from '../styles/styles';
+
+export type FieldInputRef = ComponentRef<typeof TextInput>;
 
 interface FieldProps
 {
@@ -25,6 +27,7 @@ interface FieldProps
     keyboardType?: 'default' | 'email-address' | 'url';
     returnKeyType?: 'done' | 'next' | 'go' | 'send';
     onSubmitEditing?: () => void;
+    inputRef?: RefObject<FieldInputRef | null>;
     rightLinkLabel?: string;
     onRightLinkPress?: () => void;
 }
@@ -39,6 +42,7 @@ export function Field({
     keyboardType = 'default',
     returnKeyType = 'done',
     onSubmitEditing,
+    inputRef,
     rightLinkLabel,
     onRightLinkPress,
 }: FieldProps)
@@ -61,6 +65,7 @@ export function Field({
 
     let inputView = (
         <TextInput
+            ref={inputRef}
             style={styles.input}
             value={value}
             onChangeText={onChangeText}
@@ -78,6 +83,7 @@ export function Field({
         inputView = (
             <View style={styles.inputRow}>
                 <TextInput
+                    ref={inputRef}
                     style={styles.inputFlex}
                     value={value}
                     onChangeText={onChangeText}

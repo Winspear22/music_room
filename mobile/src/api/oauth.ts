@@ -13,7 +13,7 @@
 import * as Crypto from 'expo-crypto';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
-import { ApiError, apiRequest, authRequest, normalizeBaseUrl, type TokenPair } from './client';
+import { ApiError, apiRequest, authRequest, isValidTokenPair, normalizeBaseUrl, type TokenPair } from './client';
 import {
     consumePendingLinkProvider,
     consumePkceVerifier,
@@ -70,7 +70,7 @@ function assertTrustedOAuthUrl(rawUrl: string, provider: OAuthProvider): string
     }
     catch
     {
-        throw new Error('URL d autorisation OAuth invalide.');
+        throw new Error('URL d\'autorisation OAuth invalide.');
     }
     if (parsed.protocol !== 'https:' || parsed.hostname !== TRUSTED_OAUTH_HOSTS[provider])
         throw new Error(`Redirection OAuth non fiable refusée pour ${provider}.`);
@@ -81,7 +81,7 @@ const ERROR_LABELS: Record<string, string> = {
     access_denied: 'Connexion annulée.',
     conflict: 'Un compte existe déjà avec cet email. Connecte-toi puis lie ce compte depuis ton profil.',
     unauthorized: 'Authentification OAuth refusée ou email non vérifié.',
-    unavailable: 'Ce provider OAuth n est pas encore configuré dans .env.',
+    unavailable: 'Ce service de connexion n\'est pas activé sur ce serveur.',
     bad_request: 'Requête OAuth invalide ou email manquant.',
 };
 
@@ -94,7 +94,7 @@ export interface PkcePair
 // Liste blanche stricte : ne JAMAIS refléter un paramètre ?error= arbitraire (anti phishing / spoofing)
 export function formatOAuthError(code: string): string
 {
-    return ERROR_LABELS[code] ?? 'Erreur lors de l authentification OAuth.';
+    return ERROR_LABELS[code] ?? 'Erreur lors de l\'authentification OAuth.';
 }
 
 export function formatUnlinkError(raw: string, label: string): string
@@ -174,15 +174,15 @@ export function buildLinkIssueFromCode(code: string, provider: OAuthProvider | n
         return {
             provider,
             reason: 'unavailable',
-            title: `${label} non configuré`,
-            message: `Les clés API ${label} ne sont pas encore configurées côté serveur (.env).`,
+            title: `${label} indisponible`,
+            message: `La connexion ${label} n'est pas encore activée sur ce serveur.`,
         };
     }
     return {
         provider,
         reason: 'generic',
         title: `Impossible de lier ${label}`,
-        message: 'La demande de liaison n a pas pu aboutir. Réessaie avec le compte souhaité.',
+        message: 'La demande de liaison n\'a pas pu aboutir. Réessaie avec le compte souhaité.',
     };
 }
 
@@ -260,7 +260,12 @@ function parseCallbackParams(url: string): { mode: string | null; otc: string | 
     const queryIndex = url.indexOf('?');
     if (queryIndex === -1)
         return { mode: null, otc: null, error: null };
-    const params = new URLSearchParams(url.slice(queryIndex + 1));
+    // Coupe avant # (Facebook ajoute #_=_ à la fin des URLs de retour OAuth)
+    const hashIndex = url.indexOf('#', queryIndex);
+    let queryString = url.slice(queryIndex + 1);
+    if (hashIndex !== -1)
+        queryString = url.slice(queryIndex + 1, hashIndex);
+    const params = new URLSearchParams(queryString);
     return {
         mode: params.get('mode'),
         otc: params.get('otc'),
@@ -296,10 +301,12 @@ export async function startOAuthLogin(
     if (!otc)
         throw new Error('Code de retour OAuth manquant.');
 
-    const tokens = await apiRequest<TokenPair>(apiUrl, '/auth/oauth/exchange', {
+    const tokens = await apiRequest<unknown>(apiUrl, '/auth/oauth/exchange', {
         method: 'POST',
         body: { otc, codeVerifier: pkce.verifier },
     });
+    if (!isValidTokenPair(tokens))
+        throw new Error('Réponse de connexion OAuth invalide.');
     return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
 }
 
@@ -365,7 +372,11 @@ export async function startOAuthLink(
             '/auth/oauth/confirm-link',
             activeTokens,
             trackRefresh,
-            { method: 'POST', body: { otc, codeVerifier: pkce.verifier } },
+            {
+                method: 'POST',
+                body: { otc, codeVerifier: pkce.verifier },
+                skipRefreshOn401: isOAuthCodeExpiredError,
+            },
         );
         return { linked: confirmed.linked };
     }
@@ -443,7 +454,7 @@ export async function handleWebOAuthCallback(
     if (mode === 'link')
     {
         if (!existingTokens)
-            return { error: 'Connecte-toi d abord pour confirmer la liaison.' };
+            return { error: 'Connecte-toi d\'abord pour confirmer la liaison.' };
         if (error)
             return { linkIssue: buildLinkIssueFromCode(error, pendingProvider) };
         if (!otc || !verifier)
@@ -455,7 +466,11 @@ export async function handleWebOAuthCallback(
                 '/auth/oauth/confirm-link',
                 existingTokens,
                 onTokensRefreshed,
-                { method: 'POST', body: { otc, codeVerifier: verifier } },
+                {
+                    method: 'POST',
+                    body: { otc, codeVerifier: verifier },
+                    skipRefreshOn401: isOAuthCodeExpiredError,
+                },
             );
             return { linkedProvider: res.linked };
         }
@@ -479,10 +494,12 @@ export async function handleWebOAuthCallback(
 
     try
     {
-        const res = await apiRequest<TokenPair>(apiUrl, '/auth/oauth/exchange', {
+        const res = await apiRequest<unknown>(apiUrl, '/auth/oauth/exchange', {
             method: 'POST',
             body: { otc, codeVerifier: verifier },
         });
+        if (!isValidTokenPair(res))
+            return { error: 'Réponse de connexion OAuth invalide. Réessaie.' };
         return { tokens: { accessToken: res.accessToken, refreshToken: res.refreshToken } };
     }
     catch (err)

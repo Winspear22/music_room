@@ -41,6 +41,14 @@ export class DatabaseExceptionFilter implements ExceptionFilter
             sendError(response, request, {statusCode: HttpStatus.BAD_REQUEST, error: 'Bad Request', message: 'Invalid data constraint'});
             return;
         }
+        if (
+            driverError
+            && (driverError.code === '22021' || driverError.code === '22P05' || driverError.code === '22P02')
+        )
+        {
+            sendError(response, request, {statusCode: HttpStatus.BAD_REQUEST, error: 'Bad Request', message: 'Invalid input encoding or syntax'});
+            return;
+        }
 
         this.logger.error(`Unhandled database error: ${exception.message}`, exception.stack);
         sendError(response, request, {statusCode: HttpStatus.INTERNAL_SERVER_ERROR, error: 'Internal Server Error', message: 'Internal server error'});

@@ -10,11 +10,11 @@
 /*                                                                            */
 /* ************************************************************************** */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { apiRequest, extractQueryToken } from '../api/client';
 import { AlertBanner } from '../components/AlertBanner';
-import { Field } from '../components/Field';
+import { Field, type FieldInputRef } from '../components/Field';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
 
@@ -42,26 +42,50 @@ export function ResetPasswordScreen({
     onResetDone,
 }: ResetPasswordScreenProps)
 {
+    const passwordRef = useRef<FieldInputRef | null>(null);
     const [step, setStep] = useState<'request' | 'confirm'>(getInitialStep(initialToken));
     const [email, setEmail] = useState(initialEmail);
     const [token, setToken] = useState(initialToken);
     const [newPassword, setNewPassword] = useState('');
+    const [resetComplete, setResetComplete] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+
+    useEffect(() =>
+    {
+        if (initialEmail)
+            setEmail(initialEmail);
+    }, [initialEmail]);
+
+    useEffect(() =>
+    {
+        if (initialToken)
+        {
+            setToken(initialToken);
+            setStep('confirm');
+        }
+    }, [initialToken]);
 
     async function handleForgot()
     {
         if (loading)
             return;
+        const cleanEmail = email.trim().toLowerCase();
+        if (!cleanEmail)
+        {
+            setError('Entre ton adresse email.');
+            return;
+        }
         setLoading(true);
         setError('');
         setSuccess('');
+        setResetComplete(false);
         try
         {
             const res = await apiRequest<{ message: string }>(apiUrl, '/auth/forgot-password', {
                 method: 'POST',
-                body: { email: email.trim().toLowerCase() },
+                body: { email: cleanEmail },
             });
             setSuccess(res.message);
             setStep('confirm');
@@ -71,7 +95,7 @@ export function ResetPasswordScreen({
             if (err instanceof Error)
                 setError(err.message);
             else
-                setError('Impossible d envoyer le mail');
+                setError('Impossible d\'envoyer le mail.');
         }
         finally
         {
@@ -83,6 +107,12 @@ export function ResetPasswordScreen({
     {
         if (loading)
             return;
+        const cleanToken = extractQueryToken(token);
+        if (!cleanToken || !newPassword)
+        {
+            setError('Entre le code reçu par mail et ton nouveau mot de passe.');
+            return;
+        }
         setLoading(true);
         setError('');
         setSuccess('');
@@ -90,11 +120,12 @@ export function ResetPasswordScreen({
         {
             const res = await apiRequest<{ message: string }>(apiUrl, '/auth/reset-password', {
                 method: 'POST',
-                body: { token: extractQueryToken(token), newPassword },
+                body: { token: cleanToken, newPassword },
             });
             await onResetDone();
             setToken('');
             setNewPassword('');
+            setResetComplete(true);
             setSuccess(res.message);
         }
         catch (err)
@@ -102,7 +133,7 @@ export function ResetPasswordScreen({
             if (err instanceof Error)
                 setError(err.message);
             else
-                setError('Token invalide ou mot de passe trop faible');
+                setError('Code invalide ou mot de passe trop faible.');
         }
         finally
         {
@@ -112,24 +143,39 @@ export function ResetPasswordScreen({
 
     if (step === 'confirm')
     {
+        let doneLabel: string | undefined;
+        let doneAction: (() => void) | undefined;
+        if (resetComplete)
+        {
+            doneLabel = 'Se connecter →';
+            doneAction = onBack;
+        }
+
         return (
             <View style={styles.card}>
                 <Text style={styles.title}>Nouveau mot de passe</Text>
                 <Text style={styles.subtitle}>
-                    Choisis un nouveau mot de passe avec le lien ou le code reçu dans Mailpit (:8025).
+                    Choisis un nouveau mot de passe avec le lien ou le code reçu par email.
                 </Text>
-                <AlertBanner kind="success" message={success} onDismiss={() => setSuccess('')} />
+                <AlertBanner
+                    kind="success"
+                    message={success}
+                    onDismiss={() => setSuccess('')}
+                    actionLabel={doneLabel}
+                    onAction={doneAction}
+                />
                 <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
                 <Field
                     label="Code ou lien reçu par mail"
                     value={token}
                     onChangeText={setToken}
-                    placeholder="Colle le lien ou le token"
+                    placeholder="Colle le lien ou le code"
                     autoCapitalize="none"
                     returnKeyType="next"
-                    onSubmitEditing={handleReset}
+                    onSubmitEditing={() => passwordRef.current?.focus()}
                 />
                 <Field
+                    inputRef={passwordRef}
                     label="Nouveau mot de passe"
                     value={newPassword}
                     onChangeText={setNewPassword}

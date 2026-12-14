@@ -68,6 +68,23 @@ describe('Exception Filters', () => {
     );
   });
 
+  it('DatabaseExceptionFilter maps invalid UTF-8 / NUL byte (22021) to 400 Bad Request', () => {
+    const filter = new DatabaseExceptionFilter();
+    const { host, status, json } = createMockHost();
+
+    const pgErr = new QueryFailedError('SELECT ...', [], { code: '22021' } as unknown as Error);
+    filter.catch(pgErr, host);
+
+    expect(status).toHaveBeenCalledWith(400);
+    expect(json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        statusCode: 400,
+        error: 'Bad Request',
+        message: 'Invalid input encoding or syntax',
+      }),
+    );
+  });
+
   it('UnknownExceptionFilter hides internal error details on 500', () => {
     const filter = new UnknownExceptionFilter();
     const { host, status, json } = createMockHost();

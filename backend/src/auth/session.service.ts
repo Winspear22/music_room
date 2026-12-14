@@ -17,6 +17,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DataSource, IsNull, Repository } from 'typeorm';
 import authConfig from '../config/auth.config.js';
+import { RedisService } from '../redis/redis.service.js';
 import { User } from '../users/entities/user.entity.js';
 import { RefreshToken } from './entities/refresh-token.entity.js';
 
@@ -44,6 +45,7 @@ export class SessionService
         private readonly refreshTokensRepo: Repository<RefreshToken>,
         private readonly jwtService: JwtService,
         private readonly dataSource: DataSource,
+        private readonly redisService: RedisService,
         @Inject(authConfig.KEY)
         private readonly config: ConfigType<typeof authConfig>,
     ) {}
@@ -64,6 +66,7 @@ export class SessionService
             sub: user.id,
             email: user.email,
             jti: randomUUID(),
+            iatMs: Date.now(),
         });
         const rawRefresh = randomBytes(48).toString('hex');
         const expiresAt = new Date(Date.now() + this.config.refreshTokenTtlDays * 86_400_000);
@@ -109,7 +112,7 @@ export class SessionService
                 return { status: 'invalid' as const };
 
             if (existing.revokedAt !== null)
-                return { status: 'reused' as const, familyId: existing.familyId };
+                return { status: 'reused' as const, familyId: existing.familyId, userId: existing.userId };
 
             if (existing.expiresAt <= new Date())
                 return { status: 'expired' as const };
@@ -147,12 +150,13 @@ export class SessionService
             throw new UnauthorizedException('Refresh token expired');
         if (outcome.status === 'reused')
         {
-            // Exécuté hors transaction rollbackée pour garantir la révocation effective en BDD
+            // Exécuté hors transaction rollbackée pour garantir la révocation effective en BDD + Redis
             this.logger.warn(`Refresh reuse detected for family ${outcome.familyId}`);
             await this.refreshTokensRepo.update(
                 { familyId: outcome.familyId, revokedAt: IsNull() },
                 { revokedAt: new Date() },
             );
+            await this.revokeAllAccessTokens(outcome.userId);
             throw new UnauthorizedException('Session compromised, please log in again');
         }
 
@@ -160,6 +164,7 @@ export class SessionService
             sub: outcome.user.id,
             email: outcome.user.email,
             jti: randomUUID(),
+            iatMs: Date.now(),
         });
 
         return {
@@ -170,12 +175,43 @@ export class SessionService
         };
     }
 
-    async logout(rawRefresh: string): Promise<void>
+    // Invalide immédiatement tous les Access JWT émis avant maintenant (précision ms)
+    async revokeAllAccessTokens(userId: string): Promise<void>
+    {
+        const ttlSeconds = Math.max(60, this.config.jwtAccessTtlSeconds);
+        await this.redisService.set(`auth:revoked_after:${userId}`, String(Date.now()), ttlSeconds);
+    }
+
+    // Blackliste un Access JWT précis (jti) dans Redis jusqu'à son expiration naturelle
+    async revokeAccessToken(rawAuthHeader?: string): Promise<void>
+    {
+        if (!rawAuthHeader || !rawAuthHeader.startsWith('Bearer '))
+            return;
+        const token = rawAuthHeader.slice(7);
+        try
+        {
+            const payload = await this.jwtService.verifyAsync<{ jti?: string; exp?: number }>(token, {
+                algorithms: ['HS256'],
+            });
+            if (typeof payload.jti !== 'string' || !payload.jti || typeof payload.exp !== 'number')
+                return;
+            const remainingSec = Math.ceil(payload.exp - Date.now() / 1000);
+            if (remainingSec > 0)
+                await this.redisService.set(`auth:revoked_jti:${payload.jti}`, '1', remainingSec);
+        }
+        catch
+        {
+            // Ignore un access token déjà expiré ou invalide sur POST /auth/logout
+        }
+    }
+
+    async logout(rawRefresh: string, rawAuthHeader?: string): Promise<void>
     {
         await this.refreshTokensRepo.update(
             { tokenHash: this.sha256(rawRefresh), revokedAt: IsNull() },
             { revokedAt: new Date() },
         );
+        await this.revokeAccessToken(rawAuthHeader);
     }
 
     async logoutAll(userId: string): Promise<void>
@@ -184,5 +220,6 @@ export class SessionService
             { userId, revokedAt: IsNull() },
             { revokedAt: new Date() },
         );
+        await this.revokeAllAccessTokens(userId);
     }
 }

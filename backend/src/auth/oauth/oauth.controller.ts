@@ -91,6 +91,7 @@ export class OAuthController
 
     // IMPORTANT : toujours déclarer @Get('accounts') AVANT @Get(':provider')
     @Get('accounts')
+    @RateLimit(60, 60)
     @Header('Cache-Control', 'no-store')
     @ApiBearerAuth('access-token')
     @ApiOperation({ summary: 'List OAuth providers currently linked to authenticated user' })
@@ -103,6 +104,7 @@ export class OAuthController
     @Public()
     @Get(':provider')
     @RateLimit(30, 60)
+    @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'Redirect user to Google, Facebook or 42 OAuth login (PKCE code_challenge required)' })
     @ApiQuery({ name: 'code_challenge', required: true, description: 'BASE64URL(SHA256(code_verifier))' })
     @ApiQuery({ name: 'client', required: false, enum: ['web', 'mobile'] })
@@ -123,6 +125,7 @@ export class OAuthController
 
     @Post('link/:provider')
     @RateLimit(30, 60)
+    @Header('Cache-Control', 'no-store')
     @ApiBearerAuth('access-token')
     @ApiOperation({ summary: 'Generate OAuth URL to link Google, Facebook or 42 to current account' })
     @ApiQuery({ name: 'code_challenge', required: true, description: 'BASE64URL(SHA256(code_verifier))' })
@@ -185,6 +188,7 @@ export class OAuthController
     }
 
     @Delete('unlink/:provider')
+    @RateLimit(15, 60)
     @HttpCode(HttpStatus.NO_CONTENT)
     @ApiBearerAuth('access-token')
     @ApiOperation({ summary: 'Unlink an OAuth provider (refused if last login method)' })

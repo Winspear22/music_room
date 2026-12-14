@@ -71,9 +71,9 @@ re: fclean up
 db-shell:
 	$(COMPOSE) exec postgresql sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
 
-# Ouvre redis-cli authentifié avec le mot de passe du .env
+# Ouvre redis-cli authentifié via l'environnement du conteneur (sans .env shell ni mot de passe dans ps)
 redis-cli:
-	@sh -c 'set -a && . ./.env && set +a && $(COMPOSE) exec redis redis-cli -a "$$REDIS_PASSWORD"'
+	$(COMPOSE) exec redis sh -c 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli'
 
 # Compile le back-end et exécute les migrations TypeORM en attente
 db-migrate:

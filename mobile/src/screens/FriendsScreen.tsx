@@ -62,6 +62,8 @@ export function FriendsScreen({
     const tokensRef = useRef<TokenPair>(tokens);
     tokensRef.current = tokens;
     const searchSeqRef = useRef(0);
+    const refreshSeqRef = useRef(0);
+    const mountedRef = useRef(true);
 
     const [tab, setTab] = useState<FriendsSubTab>('friends');
     const [overview, setOverview] = useState<FriendsOverview>(EMPTY_OVERVIEW);
@@ -69,10 +71,26 @@ export function FriendsScreen({
     const [results, setResults] = useState<PublicProfile[]>([]);
     const [hasSearched, setHasSearched] = useState(false);
     const [searching, setSearching] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState(initialNotice);
+
+    useEffect(() =>
+    {
+        mountedRef.current = true;
+        return () =>
+        {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    useEffect(() =>
+    {
+        if (initialNotice)
+            setSuccess(initialNotice);
+    }, [initialNotice]);
 
     async function syncTokens(next: TokenPair): Promise<void>
     {
@@ -82,6 +100,8 @@ export function FriendsScreen({
 
     async function handleError(err: unknown, fallback: string): Promise<void>
     {
+        if (!mountedRef.current)
+            return;
         if (err instanceof ApiError && err.status === 401)
         {
             await onSessionExpired();
@@ -93,23 +113,37 @@ export function FriendsScreen({
             setError(fallback);
     }
 
-    async function refreshAll(showLoader = false): Promise<void>
+    async function refreshAll(showLoader = false): Promise<boolean>
     {
+        const seq = refreshSeqRef.current + 1;
+        refreshSeqRef.current = seq;
         if (showLoader)
             setLoading(true);
+        else
+            setRefreshing(true);
         try
         {
             const data = await loadFriendsOverview(apiUrl, tokensRef.current, syncTokens);
+            if (!mountedRef.current || seq !== refreshSeqRef.current)
+                return false;
             setOverview(data);
+            return true;
         }
         catch (err)
         {
-            await handleError(err, 'Impossible de charger les amis.');
+            if (seq === refreshSeqRef.current)
+                await handleError(err, 'Impossible de charger les amis.');
+            return false;
         }
         finally
         {
-            if (showLoader)
-                setLoading(false);
+            if (mountedRef.current && seq === refreshSeqRef.current)
+            {
+                if (showLoader)
+                    setLoading(false);
+                else
+                    setRefreshing(false);
+            }
         }
     }
 
@@ -127,6 +161,11 @@ export function FriendsScreen({
             setError('Entre au moins 2 caractères pour rechercher un pseudo.');
             return;
         }
+        if (trimmed.length > 50)
+        {
+            setError('La recherche ne peut pas dépasser 50 caractères.');
+            return;
+        }
 
         const seq = searchSeqRef.current + 1;
         searchSeqRef.current = seq;
@@ -134,7 +173,7 @@ export function FriendsScreen({
         try
         {
             const rows = await searchUsers(apiUrl, trimmed, tokensRef.current, syncTokens);
-            if (seq !== searchSeqRef.current)
+            if (!mountedRef.current || seq !== searchSeqRef.current)
                 return;
             setResults(rows);
             setHasSearched(true);
@@ -146,7 +185,7 @@ export function FriendsScreen({
         }
         finally
         {
-            if (seq === searchSeqRef.current)
+            if (mountedRef.current && seq === searchSeqRef.current)
                 setSearching(false);
         }
     }
@@ -161,8 +200,9 @@ export function FriendsScreen({
         try
         {
             const msg = await action();
-            await refreshAll(false);
-            setSuccess(msg);
+            const refreshed = await refreshAll(false);
+            if (refreshed && mountedRef.current)
+                setSuccess(msg);
         }
         catch (err)
         {
@@ -170,7 +210,8 @@ export function FriendsScreen({
         }
         finally
         {
-            setBusy(false);
+            if (mountedRef.current)
+                setBusy(false);
         }
     }
 
@@ -182,7 +223,7 @@ export function FriendsScreen({
             if (res.status === 'ACCEPTED')
                 return `Vous êtes maintenant amis avec @${user.username} !`;
             return `Demande envoyée à @${user.username}.`;
-        }, 'Impossible d envoyer la demande.');
+        }, 'Impossible d\'envoyer la demande.');
     }
 
     async function handleAccept(requestId: string, username: string): Promise<void>
@@ -191,7 +232,7 @@ export function FriendsScreen({
         {
             await acceptFriendRequest(apiUrl, requestId, tokensRef.current, syncTokens);
             return `@${username} est maintenant dans tes amis !`;
-        }, 'Impossible d accepter la demande.');
+        }, 'Impossible d\'accepter la demande.');
     }
 
     async function handleReject(requestId: string, username: string): Promise<void>
@@ -209,14 +250,16 @@ export function FriendsScreen({
         {
             await removeFriend(apiUrl, userId, tokensRef.current, syncTokens);
             return `Demande vers @${username} annulée.`;
-        }, 'Impossible d annuler la demande.');
+        }, 'Impossible d\'annuler la demande.');
     }
 
     async function handleUnfriend(userId: string, username: string): Promise<void>
     {
+        if (busy)
+            return;
         const ok = await confirmAction(
             `Retirer @${username} ?`,
-            'Cette personne n aura plus accès à tes informations réservées aux amis.',
+            'Cette personne n\'aura plus accès à tes informations réservées aux amis.',
         );
         if (!ok)
             return;
@@ -229,6 +272,8 @@ export function FriendsScreen({
 
     async function handleBlock(userId: string, username: string): Promise<void>
     {
+        if (busy)
+            return;
         const ok = await confirmAction(
             `Bloquer @${username} ?`,
             'Votre amitié sera supprimée et vous ne pourrez plus voir vos profils ni vous envoyer de demandes.',
@@ -245,9 +290,11 @@ export function FriendsScreen({
 
     async function handleUnblock(userId: string, username: string): Promise<void>
     {
+        if (busy)
+            return;
         const ok = await confirmAction(
             `Débloquer @${username} ?`,
-            'Tu lèves uniquement ton propre blocage (si cette personne t a aussi bloqué, son blocage reste actif).',
+            'Tu lèves uniquement ton propre blocage (si cette personne t\'a aussi bloqué, son blocage reste actif).',
         );
         if (!ok)
             return;
@@ -256,6 +303,13 @@ export function FriendsScreen({
             await unblockUser(apiUrl, userId, tokensRef.current, syncTokens);
             return `@${username} a été débloqué.`;
         }, 'Impossible de débloquer cet utilisateur.');
+    }
+
+    function handleSwitchTab(nextTab: FriendsSubTab)
+    {
+        setError('');
+        setSuccess('');
+        setTab(nextTab);
     }
 
     function renderSearchAction(user: PublicProfile)
@@ -620,13 +674,14 @@ export function FriendsScreen({
                     <View style={styles.listRowText}>
                         <Text style={styles.title}>Amis</Text>
                         <Text style={styles.listRowSub}>
-                            Gère tes amis, demandes, recherches et blocages (V.1).
+                            Gère tes amis, demandes, recherches et blocages.
                         </Text>
                     </View>
                     <SimpleButton
                         title="Actualiser"
                         onPress={() => void refreshAll(false)}
-                        disabled={busy || loading}
+                        loading={refreshing}
+                        disabled={busy || loading || refreshing}
                         variant="outline"
                         compact
                     />
@@ -639,7 +694,7 @@ export function FriendsScreen({
                             <Pressable
                                 key={item.id}
                                 style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-                                onPress={() => setTab(item.id)}
+                                onPress={() => handleSwitchTab(item.id)}
                             >
                                 <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
                                     {item.label}

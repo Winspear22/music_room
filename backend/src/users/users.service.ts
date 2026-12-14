@@ -35,9 +35,21 @@ export class UsersService
         return user;
     }
 
+    private async findSelfByIdOrFail(id: string): Promise<User>
+    {
+        const user = await this.usersRepo
+            .createQueryBuilder('u')
+            .addSelect('u.passwordHash')
+            .where('u.id = :id', { id })
+            .getOne();
+        if (!user)
+            throw new NotFoundException('User not found');
+        return user;
+    }
+
     async getMyProfile(userId: string): Promise<ProfileResponse>
     {
-        const user = await this.findByIdOrFail(userId);
+        const user = await this.findSelfByIdOrFail(userId);
         return toProfileResponse(user, 'self');
     }
 
@@ -63,6 +75,8 @@ export class UsersService
         if (typeof rawQuery !== 'string')
             throw new BadRequestException('Search query must be a string');
         const trimmed = rawQuery.trim();
+        if (trimmed.includes('\0'))
+            throw new BadRequestException('Search query contains invalid characters');
         if (trimmed.length < 2 || trimmed.length > 50)
             throw new BadRequestException('Search query must be between 2 and 50 characters');
 
@@ -107,17 +121,17 @@ export class UsersService
 
     async updateMyProfile(userId: string, dto: UpdateProfileDto): Promise<ProfileResponse>
     {
-        const user = await this.findByIdOrFail(userId);
+        const user = await this.findSelfByIdOrFail(userId);
         if (dto.displayName !== undefined) user.displayName = dto.displayName;
         if (dto.avatarUrl !== undefined) user.avatarUrl = dto.avatarUrl;
         if (dto.bio !== undefined) user.bio = dto.bio;
 
         // Merge partiel sur les colonnes JSONB sans écraser les sous-clés non envoyées
-        if (dto.friendsInfo !== undefined)
+        if (dto.friendsInfo)
             user.friendsInfo = this.mergeDefined(user.friendsInfo, dto.friendsInfo);
-        if (dto.privateInfo !== undefined)
+        if (dto.privateInfo)
             user.privateInfo = this.mergeDefined(user.privateInfo, dto.privateInfo);
-        if (dto.musicPreferences !== undefined)
+        if (dto.musicPreferences)
             user.musicPreferences = this.mergeDefined(user.musicPreferences, dto.musicPreferences);
         const saved = await this.usersRepo.save(user);
         return toProfileResponse(saved, 'self');

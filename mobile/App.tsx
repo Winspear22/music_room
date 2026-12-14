@@ -6,14 +6,29 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/07 06:35:25 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 04:45:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { apiRequest, authRequest, DEFAULT_API_URL, type TokenPair } from './src/api/client';
+import {
+    BackHandler,
+    Platform,
+    Pressable,
+    ScrollView,
+    Text,
+    useWindowDimensions,
+    View,
+} from 'react-native';
+import {
+    apiRequest,
+    authRequest,
+    clearInFlightRefresh,
+    DEFAULT_API_URL,
+    isHttpUrl,
+    type TokenPair,
+} from './src/api/client';
 import { UUID_RE } from './src/api/friends';
 import {
     formatProviderLabel,
@@ -22,12 +37,17 @@ import {
     type OAuthProvider,
 } from './src/api/oauth';
 import {
+    clearOAuthPendingState,
+    clearStoredLinkIssue,
     clearTokens,
     loadApiUrl,
+    loadStoredLinkIssue,
     loadTokens,
     saveApiUrl,
+    saveStoredLinkIssue,
     saveTokens,
     type StoredTokens,
+    subscribeWebTokenSync,
 } from './src/api/storage';
 import { SimpleButton } from './src/components/SimpleButton';
 import { FriendsScreen } from './src/screens/FriendsScreen';
@@ -126,6 +146,35 @@ function isGuestOnlyScreen(target: Screen): boolean
     return target === 'login' || target === 'register';
 }
 
+function parseStoredLinkIssue(raw: string | null): OAuthLinkIssue | null
+{
+    if (!raw)
+        return null;
+    try
+    {
+        const parsed = JSON.parse(raw) as Partial<OAuthLinkIssue>;
+        if (!parsed || typeof parsed !== 'object')
+            return null;
+        if (typeof parsed.title !== 'string' || typeof parsed.message !== 'string')
+            return null;
+        if (typeof parsed.reason !== 'string')
+            return null;
+        let provider: OAuthProvider | null = null;
+        if (parsed.provider === 'google' || parsed.provider === 'facebook' || parsed.provider === '42')
+            provider = parsed.provider;
+        return {
+            provider,
+            reason: parsed.reason,
+            title: parsed.title,
+            message: parsed.message,
+        };
+    }
+    catch
+    {
+        return null;
+    }
+}
+
 function syncWebUrl(next: Screen, replace = false, viewedUserId: string | null = null): void
 {
     if (Platform.OS !== 'web')
@@ -149,6 +198,8 @@ export default function App()
     const isCompact = Platform.OS !== 'web' || width < 640;
 
     const [screen, setScreen] = useState<Screen>('home');
+    const screenRef = useRef<Screen>('home');
+    screenRef.current = screen;
     const [viewedUserId, setViewedUserId] = useState<string | null>(null);
     const [apiUrl, setApiUrl] = useState(DEFAULT_API_URL);
     const [pendingEmail, setPendingEmail] = useState('');
@@ -156,16 +207,34 @@ export default function App()
     const [tokens, setTokens] = useState<StoredTokens | null>(null);
     const tokensRef = useRef<StoredTokens | null>(null);
     tokensRef.current = tokens;
+    const sessionEpochRef = useRef(0);
     const [flashNotice, setFlashNotice] = useState('');
     const [flashError, setFlashError] = useState('');
     const [linkIssue, setLinkIssue] = useState<OAuthLinkIssue | null>(null);
     const linkIssueRef = useRef<OAuthLinkIssue | null>(null);
     linkIssueRef.current = linkIssue;
+    const [loggingOut, setLoggingOut] = useState(false);
     const [booting, setBooting] = useState(true);
+
+    function applyLinkIssue(issue: OAuthLinkIssue | null)
+    {
+        linkIssueRef.current = issue;
+        setLinkIssue(issue);
+        if (issue)
+            saveStoredLinkIssue(JSON.stringify(issue));
+        else
+            clearStoredLinkIssue();
+    }
 
     async function handleTokensRefreshed(next: TokenPair)
     {
+        // Empêche un refresh en vol de ressusciter une session juste après Déconnexion
+        if (!tokensRef.current)
+            return;
+        const epoch = sessionEpochRef.current;
         await saveTokens(next);
+        if (sessionEpochRef.current !== epoch)
+            return;
         tokensRef.current = next;
         setTokens(next);
     }
@@ -173,6 +242,7 @@ export default function App()
     function navigate(next: Screen, replace = false, nextUserId: string | null = null)
     {
         setViewedUserId(nextUserId);
+        screenRef.current = next;
         setScreen(next);
         syncWebUrl(next, replace, nextUserId);
     }
@@ -182,7 +252,7 @@ export default function App()
         setFlashError('');
         setFlashNotice('');
         setPendingToken('');
-        setLinkIssue(null);
+        applyLinkIssue(null);
         if (isProtectedScreen(next) && !tokensRef.current)
         {
             navigate('login');
@@ -200,13 +270,13 @@ export default function App()
     {
         setFlashError('');
         setFlashNotice('');
-        setLinkIssue(issue);
+        applyLinkIssue(issue);
         navigate('linkAccount');
     }
 
     function handleLinkedFromIssueScreen(provider: OAuthProvider)
     {
-        setLinkIssue(null);
+        applyLinkIssue(null);
         setFlashError('');
         setFlashNotice(`Compte ${formatProviderLabel(provider)} lié avec succès !`);
         navigate('profile', true);
@@ -227,6 +297,69 @@ export default function App()
         setFlashNotice(notice ?? '');
         navigate('friends');
     }
+
+    // Synchro multi-onglets Web : partage les rotations de refreshToken et déconnexions
+    useEffect(() =>
+    {
+        return subscribeWebTokenSync((next) =>
+        {
+            if (next)
+            {
+                tokensRef.current = next;
+                setTokens(next);
+                return;
+            }
+            sessionEpochRef.current += 1;
+            clearInFlightRefresh();
+            tokensRef.current = null;
+            setTokens(null);
+            setPendingEmail('');
+            applyLinkIssue(null);
+            if (isProtectedScreen(screenRef.current))
+                navigate('login', true);
+        });
+    }, []);
+
+    // Bouton Retour matériel sur Android : évite de quitter brutalement l'application
+    useEffect(() =>
+    {
+        if (Platform.OS !== 'android')
+            return undefined;
+        const sub = BackHandler.addEventListener('hardwareBackPress', () =>
+        {
+            const current = screenRef.current;
+            if (current === 'userProfile')
+            {
+                goTo('friends');
+                return true;
+            }
+            if (current === 'linkAccount')
+            {
+                goTo('profile');
+                return true;
+            }
+            if (current === 'register' || current === 'verify')
+            {
+                goTo('login');
+                return true;
+            }
+            if (current === 'reset')
+            {
+                if (tokensRef.current)
+                    goTo('profile');
+                else
+                    goTo('login');
+                return true;
+            }
+            if (current === 'rooms' || current === 'playlists' || current === 'friends' || current === 'profile')
+            {
+                goTo('home');
+                return true;
+            }
+            return false;
+        });
+        return () => sub.remove();
+    }, []);
 
     // Boutons Précédent / Suivant du navigateur Web
     useEffect(() =>
@@ -250,10 +383,20 @@ export default function App()
             }
             if (requested === 'linkAccount' && !linkIssueRef.current)
             {
-                navigate('profile', true);
-                return;
+                const restored = parseStoredLinkIssue(loadStoredLinkIssue());
+                if (restored)
+                {
+                    linkIssueRef.current = restored;
+                    setLinkIssue(restored);
+                }
+                else
+                {
+                    navigate('profile', true);
+                    return;
+                }
             }
             setViewedUserId(parseUserProfilePath(window.location.pathname));
+            screenRef.current = requested;
             setScreen(requested);
         }
         window.addEventListener('popstate', handlePopState);
@@ -271,9 +414,12 @@ export default function App()
                 setApiUrl(activeUrl);
                 savedTokens = await loadTokens();
                 if (savedTokens)
+                {
+                    tokensRef.current = savedTokens;
                     setTokens(savedTokens);
+                }
 
-                // Liens directs depuis Mailpit (/verify-email?token=... ou /reset-password?token=...)
+                // Liens directs depuis un email (/verify-email?token=... ou /reset-password?token=...)
                 if (Platform.OS === 'web')
                 {
                     const initialScreen = pathToScreen(window.location.pathname);
@@ -294,7 +440,11 @@ export default function App()
                 );
                 if (outcome?.sessionExpired)
                 {
+                    sessionEpochRef.current += 1;
+                    clearInFlightRefresh();
                     await clearTokens();
+                    await clearOAuthPendingState();
+                    tokensRef.current = null;
                     setTokens(null);
                     setFlashError(outcome.error ?? 'Ta session a expiré. Reconnecte-toi.');
                     navigate('login', true);
@@ -302,7 +452,7 @@ export default function App()
                 }
                 if (outcome?.linkIssue && savedTokens)
                 {
-                    setLinkIssue(outcome.linkIssue);
+                    applyLinkIssue(outcome.linkIssue);
                     navigate('linkAccount', true);
                     return;
                 }
@@ -318,12 +468,14 @@ export default function App()
                 if (outcome?.tokens)
                 {
                     await saveTokens(outcome.tokens);
+                    tokensRef.current = outcome.tokens;
                     setTokens(outcome.tokens);
                     navigate('home', true);
                     return;
                 }
                 if (outcome?.linkedProvider)
                 {
+                    applyLinkIssue(null);
                     setFlashNotice(`Compte ${formatProviderLabel(outcome.linkedProvider)} lié avec succès !`);
                     navigate('profile', true);
                     return;
@@ -333,13 +485,31 @@ export default function App()
                 {
                     const requested = pathToScreen(window.location.pathname);
                     if (isProtectedScreen(requested) && !savedTokens)
+                    {
                         navigate('login', true);
+                    }
                     else if (isGuestOnlyScreen(requested) && savedTokens)
+                    {
                         navigate('profile', true);
+                    }
                     else if (requested === 'linkAccount')
-                        navigate('profile', true);
+                    {
+                        const restoredIssue = parseStoredLinkIssue(loadStoredLinkIssue());
+                        if (restoredIssue)
+                        {
+                            linkIssueRef.current = restoredIssue;
+                            setLinkIssue(restoredIssue);
+                            navigate('linkAccount', true);
+                        }
+                        else
+                        {
+                            navigate('profile', true);
+                        }
+                    }
                     else
+                    {
                         navigate(requested, true, parseUserProfilePath(window.location.pathname));
+                    }
                 }
             }
             catch (err)
@@ -361,10 +531,29 @@ export default function App()
         void restoreSession();
     }, []);
 
-    function handleChangeApiUrl(url: string)
+    async function handleChangeApiUrl(rawUrl: string): Promise<void>
     {
-        setApiUrl(url);
-        void saveApiUrl(url);
+        const trimmed = rawUrl.trim().replace(/\/+$/, '');
+        let nextUrl = DEFAULT_API_URL;
+        if (trimmed)
+        {
+            if (!isHttpUrl(trimmed))
+                throw new Error('URL du serveur invalide (http:// ou https:// requis).');
+            nextUrl = trimmed;
+        }
+        if (nextUrl === apiUrl)
+            return;
+        // Changement de serveur : purge les tokens locaux pour ne jamais fuiter vers un autre hôte
+        sessionEpochRef.current += 1;
+        clearInFlightRefresh();
+        await clearTokens();
+        await clearOAuthPendingState();
+        tokensRef.current = null;
+        setTokens(null);
+        setPendingEmail('');
+        applyLinkIssue(null);
+        await saveApiUrl(nextUrl);
+        setApiUrl(nextUrl);
     }
 
     function handleRegistered(email: string)
@@ -389,14 +578,18 @@ export default function App()
 
     async function handlePasswordResetDone()
     {
+        sessionEpochRef.current += 1;
+        clearInFlightRefresh();
         await clearTokens();
+        await clearOAuthPendingState();
         tokensRef.current = null;
         setTokens(null);
+        applyLinkIssue(null);
     }
 
     function handleBackFromReset()
     {
-        if (tokens)
+        if (tokensRef.current)
         {
             goTo('profile');
             return;
@@ -412,49 +605,85 @@ export default function App()
         goTo('home');
     }
 
-    async function handleSessionExpired()
+    async function clearLocalSession(notice = '')
     {
+        sessionEpochRef.current += 1;
+        clearInFlightRefresh();
         await clearTokens();
+        await clearOAuthPendingState();
         tokensRef.current = null;
         setTokens(null);
-        goTo('login');
+        setPendingEmail('');
+        setPendingToken('');
+        applyLinkIssue(null);
+        setFlashNotice('');
+        setFlashError(notice);
+        navigate('login');
+    }
+
+    async function handleSessionExpired()
+    {
+        await clearLocalSession('Ta session a expiré. Reconnecte-toi.');
     }
 
     async function handleLogout()
     {
-        if (tokens)
+        if (loggingOut)
+            return;
+        setLoggingOut(true);
+        const activeTokens = tokensRef.current;
+        try
         {
-            try
+            if (activeTokens)
             {
-                await apiRequest(apiUrl, '/auth/logout', {
-                    method: 'POST',
-                    body: { refreshToken: tokens.refreshToken },
-                });
+                try
+                {
+                    await apiRequest(apiUrl, '/auth/logout', {
+                        method: 'POST',
+                        accessToken: activeTokens.accessToken,
+                        body: { refreshToken: activeTokens.refreshToken },
+                    });
+                }
+                catch
+                {
+                    // On déconnecte quand même en local
+                }
             }
-            catch
-            {
-                // On déconnecte quand même en local
-            }
+            await clearLocalSession('');
         }
-        await handleSessionExpired();
+        finally
+        {
+            setLoggingOut(false);
+        }
     }
 
     async function handleLogoutAll()
     {
-        if (tokens)
+        if (loggingOut)
+            return;
+        setLoggingOut(true);
+        const activeTokens = tokensRef.current;
+        try
         {
-            try
+            if (activeTokens)
             {
-                await authRequest(apiUrl, '/auth/logout-all', tokens, handleTokensRefreshed, {
-                    method: 'POST',
-                });
+                try
+                {
+                    await authRequest(apiUrl, '/auth/logout-all', activeTokens, handleTokensRefreshed, {
+                        method: 'POST',
+                    });
+                }
+                catch
+                {
+                    // On déconnecte quand même en local
+                }
             }
-            catch
-            {
-                // On déconnecte quand même en local
-            }
+            await clearLocalSession('');
         }
-        await handleSessionExpired();
+        finally
+        {
+            setLoggingOut(false);
+        }
     }
 
     function renderNavbarActions()
@@ -464,7 +693,13 @@ export default function App()
             if (isCompact)
             {
                 return (
-                    <SimpleButton title="Déconnexion" onPress={handleLogout} variant="outline" compact />
+                    <SimpleButton
+                        title="Déconnexion"
+                        onPress={handleLogout}
+                        disabled={loggingOut}
+                        variant="outline"
+                        compact
+                    />
                 );
             }
             return (
@@ -482,7 +717,13 @@ export default function App()
                             </Pressable>
                         );
                     })}
-                    <SimpleButton title="Déconnexion" onPress={handleLogout} variant="outline" compact />
+                    <SimpleButton
+                        title="Déconnexion"
+                        onPress={handleLogout}
+                        disabled={loggingOut}
+                        variant="outline"
+                        compact
+                    />
                 </View>
             );
         }
@@ -536,7 +777,12 @@ export default function App()
         if (screen === 'home')
         {
             return (
-                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <ScrollView
+                    key="home"
+                    style={styles.pageScroll}
+                    contentContainerStyle={styles.pageScrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
                     <HomeScreen
                         isAuthenticated={tokens !== null}
                         onGoLogin={() => goTo('login')}
@@ -551,9 +797,14 @@ export default function App()
         if (screen === 'rooms')
         {
             return (
-                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <ScrollView
+                    key="rooms"
+                    style={styles.pageScroll}
+                    contentContainerStyle={styles.pageScrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
                     <WipSection
-                        title="Salles & Votes (V.2.1)"
+                        title="Salles & Votes"
                         description="Ici tu pourras rejoindre des événements musicaux publics ou privés et voter en temps réel pour le prochain morceau."
                         onGoHome={() => goTo('home')}
                     />
@@ -564,10 +815,15 @@ export default function App()
         if (screen === 'playlists')
         {
             return (
-                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <ScrollView
+                    key="playlists"
+                    style={styles.pageScroll}
+                    contentContainerStyle={styles.pageScrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
                     <WipSection
-                        title="Playlists collaboratives (V.2.3)"
-                        description="Ici tu pourras créer et éditer des playlists à plusieurs en direct avec gestion des licences."
+                        title="Playlists collaboratives"
+                        description="Ici tu pourras créer et éditer des playlists à plusieurs en direct avec gestion des permissions."
                         onGoHome={() => goTo('home')}
                     />
                 </ScrollView>
@@ -577,7 +833,12 @@ export default function App()
         if (screen === 'friends' && tokens)
         {
             return (
-                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <ScrollView
+                    key="friends"
+                    style={styles.pageScroll}
+                    contentContainerStyle={styles.pageScrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
                     <FriendsScreen
                         apiUrl={apiUrl}
                         tokens={tokens}
@@ -593,14 +854,21 @@ export default function App()
         if (screen === 'userProfile' && tokens && viewedUserId)
         {
             return (
-                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <ScrollView
+                    key={`user-${viewedUserId}`}
+                    style={styles.pageScroll}
+                    contentContainerStyle={styles.pageScrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
                     <UserProfileScreen
+                        key={viewedUserId}
                         apiUrl={apiUrl}
                         userId={viewedUserId}
                         tokens={tokens}
                         onTokensRefreshed={handleTokensRefreshed}
                         onSessionExpired={handleSessionExpired}
                         onBack={handleBackFromUserProfile}
+                        onGoMyProfile={() => goTo('profile')}
                     />
                 </ScrollView>
             );
@@ -609,7 +877,12 @@ export default function App()
         if (screen === 'linkAccount' && tokens && linkIssue)
         {
             return (
-                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <ScrollView
+                    key="linkAccount"
+                    style={styles.pageScroll}
+                    contentContainerStyle={styles.pageScrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
                     <LinkAccountScreen
                         apiUrl={apiUrl}
                         tokens={tokens}
@@ -624,10 +897,16 @@ export default function App()
             );
         }
 
-        if (screen === 'profile' && tokens)
+        // Empêche tout fallthrough vers LoginScreen lorsqu'une session est active
+        if (tokens && screen !== 'reset' && screen !== 'verify')
         {
             return (
-                <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <ScrollView
+                    key="profile"
+                    style={styles.pageScroll}
+                    contentContainerStyle={styles.pageScrollContent}
+                    keyboardShouldPersistTaps="handled"
+                >
                     <ProfileScreen
                         apiUrl={apiUrl}
                         tokens={tokens}
@@ -692,7 +971,12 @@ export default function App()
         }
 
         return (
-            <ScrollView style={styles.authScroll} contentContainerStyle={styles.authScrollContent}>
+            <ScrollView
+                key={`auth-${screen}`}
+                style={styles.authScroll}
+                contentContainerStyle={styles.authScrollContent}
+                keyboardShouldPersistTaps="handled"
+            >
                 {authCard}
             </ScrollView>
         );

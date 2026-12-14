@@ -44,13 +44,17 @@ export class UsersController
     }
     
     @Patch('me')
+    @RateLimit(30, 60)
+    @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'Update profile (public, friends, private, music preferences)' })
     updateMe(@CurrentUser() user: AuthUser, @Body() dto: UpdateProfileDto)
     {
         return this.usersService.updateMyProfile(user.id, dto);
     }
-    
+
     @Get(':id')
+    @RateLimit(60, 60)
+    @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'View another user profile (filtered by relation: self / friend / public)' })
     getById(
         @Param('id', ParseUUIDPipe) id: string,

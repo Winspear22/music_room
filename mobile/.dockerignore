@@ -3,3 +3,13 @@ node_modules
 dist
 android
 ios
+.env
+.env.*
+.git
+.gitignore
+*.keystore
+*.jks
+google-services.json
+*.log
+Dockerfile
+.dockerignore

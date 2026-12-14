@@ -34,6 +34,7 @@ export interface ProfileResponse
     privateInfo?: PrivateInfo;
     email?: string;
     isEmailVerified?: boolean;
+    hasPassword?: boolean;
     createdAt: Date;
 }
 
@@ -58,6 +59,8 @@ export function toProfileResponse(user: User, visibility: ProfileVisibility): Pr
         base.email = user.email;
         base.isEmailVerified = user.isEmailVerified;
         base.privateInfo = user.privateInfo ?? {};
+        if (user.passwordHash !== undefined)
+            base.hasPassword = Boolean(user.passwordHash);
     }
 
     return base;

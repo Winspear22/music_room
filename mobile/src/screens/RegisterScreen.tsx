@@ -10,13 +10,13 @@
 /*                                                                            */
 /* ************************************************************************** */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { apiRequest } from '../api/client';
-import { type OAuthProvider, startOAuthLogin } from '../api/oauth';
+import { formatProviderLabel, type OAuthProvider, startOAuthLogin } from '../api/oauth';
 import { type StoredTokens } from '../api/storage';
 import { AlertBanner } from '../components/AlertBanner';
-import { Field } from '../components/Field';
+import { Field, type FieldInputRef } from '../components/Field';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
 
@@ -41,6 +41,8 @@ export function RegisterScreen({
     onBackToLogin,
 }: RegisterScreenProps)
 {
+    const usernameRef = useRef<FieldInputRef | null>(null);
+    const passwordRef = useRef<FieldInputRef | null>(null);
     const [email, setEmail] = useState('');
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
@@ -51,14 +53,20 @@ export function RegisterScreen({
     {
         if (loading)
             return;
+        const cleanEmail = email.trim().toLowerCase();
+        const cleanUsername = username.trim();
+        if (!cleanEmail || !cleanUsername || !password)
+        {
+            setError('Remplis tous les champs pour créer ton compte.');
+            return;
+        }
         setLoading(true);
         setError('');
         try
         {
-            const cleanEmail = email.trim().toLowerCase();
             await apiRequest(apiUrl, '/auth/register', {
                 method: 'POST',
-                body: { email: cleanEmail, username: username.trim(), password },
+                body: { email: cleanEmail, username: cleanUsername, password },
             });
             onRegistered(cleanEmail);
         }
@@ -67,7 +75,7 @@ export function RegisterScreen({
             if (err instanceof Error)
                 setError(err.message);
             else
-                setError('Erreur lors de l inscription');
+                setError('Erreur lors de l\'inscription.');
         }
         finally
         {
@@ -92,7 +100,7 @@ export function RegisterScreen({
             if (err instanceof Error)
                 setError(err.message);
             else
-                setError(`Inscription ${provider} impossible`);
+                setError(`Inscription ${formatProviderLabel(provider)} impossible.`);
         }
         finally
         {
@@ -115,18 +123,20 @@ export function RegisterScreen({
                 autoCapitalize="none"
                 keyboardType="email-address"
                 returnKeyType="next"
-                onSubmitEditing={handleRegister}
+                onSubmitEditing={() => usernameRef.current?.focus()}
             />
             <Field
+                inputRef={usernameRef}
                 label="Pseudo"
                 value={username}
                 onChangeText={setUsername}
                 placeholder="alice_music (3-30 caractères)"
                 autoCapitalize="none"
                 returnKeyType="next"
-                onSubmitEditing={handleRegister}
+                onSubmitEditing={() => passwordRef.current?.focus()}
             />
             <Field
+                inputRef={passwordRef}
                 label="Mot de passe"
                 value={password}
                 onChangeText={setPassword}

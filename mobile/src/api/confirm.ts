@@ -20,9 +20,17 @@ export function confirmAction(title: string, message: string): Promise<boolean>
 
     return new Promise((resolve) =>
     {
-        Alert.alert(title, message, [
-            { text: 'Annuler', style: 'cancel', onPress: () => resolve(false) },
-            { text: 'Confirmer', style: 'destructive', onPress: () => resolve(true) },
-        ]);
+        Alert.alert(
+            title,
+            message,
+            [
+                { text: 'Annuler', style: 'cancel', onPress: () => resolve(false) },
+                { text: 'Confirmer', style: 'destructive', onPress: () => resolve(true) },
+            ],
+            {
+                cancelable: true,
+                onDismiss: () => resolve(false),
+            },
+        );
     });
 }

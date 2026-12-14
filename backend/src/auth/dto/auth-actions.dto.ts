@@ -10,9 +10,9 @@
 /*                                                                            */
 /* ************************************************************************** */
 
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 function trimString({ value }: { value: unknown }): unknown
 {
@@ -27,6 +27,7 @@ export class VerifyMailDto
     @Transform(trimString)
     @IsString()
     @IsNotEmpty()
+    @Matches(/^[a-f0-9]{64}$/, { message: 'token must be a valid 64-char hex token' })
     token!: string;
 }
 
@@ -45,7 +46,26 @@ export class ResetPasswordDto
     @Transform(trimString)
     @IsString()
     @IsNotEmpty()
+    @Matches(/^[a-f0-9]{64}$/, { message: 'token must be a valid 64-char hex token' })
     token!: string;
+
+    @ApiProperty({ example: 'NewStrongPass#2026' })
+    @IsString()
+    @MinLength(10)
+    @MaxLength(128)
+    @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z0-9]).+$/, {
+        message: 'newPassword must include uppercase, lowercase, number and special character',
+    })
+    newPassword!: string;
+}
+
+export class SetPasswordDto
+{
+    @ApiPropertyOptional({ description: 'Required only if account already has a password' })
+    @IsOptional()
+    @IsString()
+    @MaxLength(128)
+    currentPassword?: string;
 
     @ApiProperty({ example: 'NewStrongPass#2026' })
     @IsString()

@@ -35,6 +35,7 @@ export class FriendsController
     constructor(private readonly friendsService: FriendsService) {}
 
     @Get()
+    @RateLimit(60, 60)
     @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'List accepted friends of current user' })
     list(@CurrentUser() user: AuthUser)
@@ -43,6 +44,7 @@ export class FriendsController
     }
 
     @Get('requests/incoming')
+    @RateLimit(60, 60)
     @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'List incoming pending friend requests' })
     listIncoming(@CurrentUser() user: AuthUser)
@@ -51,6 +53,7 @@ export class FriendsController
     }
 
     @Get('requests/outgoing')
+    @RateLimit(60, 60)
     @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'List outgoing pending friend requests' })
     listOutgoing(@CurrentUser() user: AuthUser)
@@ -59,6 +62,7 @@ export class FriendsController
     }
 
     @Get('blocked')
+    @RateLimit(60, 60)
     @Header('Cache-Control', 'no-store')
     @ApiOperation({ summary: 'List users blocked by current user' })
     listBlocked(@CurrentUser() user: AuthUser)

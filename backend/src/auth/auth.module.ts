@@ -40,7 +40,13 @@ import { SessionService } from './session.service.js';
             inject: [authConfig.KEY],
             useFactory: (cfg: ConfigType<typeof authConfig>) => ({
                 secret: cfg.jwtAccessSecret,
-                signOptions: { expiresIn: cfg.jwtAccessTtlSeconds },
+                signOptions: {
+                    expiresIn: cfg.jwtAccessTtlSeconds,
+                    algorithm: 'HS256',
+                },
+                verifyOptions: {
+                    algorithms: ['HS256'],
+                },
             }),
         }),
     ],

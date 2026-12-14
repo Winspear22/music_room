@@ -39,6 +39,7 @@ interface UserProfileScreenProps
     onTokensRefreshed: (next: TokenPair) => Promise<void>;
     onSessionExpired: () => Promise<void>;
     onBack: (notice?: string) => void;
+    onGoMyProfile: () => void;
 }
 
 function renderValueRow(label: string, value: string | null | undefined)
@@ -85,18 +86,31 @@ export function UserProfileScreen({
     onTokensRefreshed,
     onSessionExpired,
     onBack,
+    onGoMyProfile,
 }: UserProfileScreenProps)
 {
     const tokensRef = useRef<TokenPair>(tokens);
     tokensRef.current = tokens;
+    const loadSeqRef = useRef(0);
+    const mountedRef = useRef(true);
 
     const [profile, setProfile] = useState<PublicProfile | null>(null);
     const [relation, setRelation] = useState<RelationState>('none');
+    const [isSelf, setIsSelf] = useState(false);
     const [incomingRequestId, setIncomingRequestId] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+
+    useEffect(() =>
+    {
+        mountedRef.current = true;
+        return () =>
+        {
+            mountedRef.current = false;
+        };
+    }, []);
 
     async function syncTokens(next: TokenPair): Promise<void>
     {
@@ -104,14 +118,33 @@ export function UserProfileScreen({
         await onTokensRefreshed(next);
     }
 
-    async function loadAll(showLoader = false): Promise<void>
+    async function loadAll(showLoader = false): Promise<boolean>
     {
+        const seq = loadSeqRef.current + 1;
+        loadSeqRef.current = seq;
         if (showLoader)
             setLoading(true);
         try
         {
             const data = await getUserProfile(apiUrl, userId, tokensRef.current, syncTokens);
+            if (!mountedRef.current || seq !== loadSeqRef.current)
+                return false;
+
+            // Le serveur ne renvoie `email` que lorsque le viewer consulte son propre UUID
+            if (typeof data.email === 'string' && data.email.length > 0)
+            {
+                setProfile(data);
+                setIsSelf(true);
+                setRelation('none');
+                setIncomingRequestId(null);
+                return true;
+            }
+
             const overview = await loadFriendsOverview(apiUrl, tokensRef.current, syncTokens);
+            if (!mountedRef.current || seq !== loadSeqRef.current)
+                return false;
+
+            setIsSelf(false);
             setProfile(data);
 
             const isFriend = overview.friends.some((f) => f.id === userId);
@@ -138,28 +171,32 @@ export function UserProfileScreen({
                 setRelation('none');
                 setIncomingRequestId(null);
             }
+            return true;
         }
         catch (err)
         {
+            if (!mountedRef.current || seq !== loadSeqRef.current)
+                return false;
             if (err instanceof ApiError && err.status === 401)
             {
                 await onSessionExpired();
-                return;
+                return false;
             }
             if (err instanceof ApiError && err.status === 404)
             {
                 setProfile(null);
                 setError('Utilisateur introuvable ou inaccessible.');
-                return;
+                return false;
             }
             if (err instanceof Error)
                 setError(err.message);
             else
                 setError('Impossible de charger ce profil.');
+            return false;
         }
         finally
         {
-            if (showLoader)
+            if (showLoader && mountedRef.current && seq === loadSeqRef.current)
                 setLoading(false);
         }
     }
@@ -181,11 +218,14 @@ export function UserProfileScreen({
         try
         {
             const msg = await action();
-            await loadAll(false);
-            setSuccess(msg);
+            const refreshed = await loadAll(false);
+            if (refreshed && mountedRef.current)
+                setSuccess(msg);
         }
         catch (err)
         {
+            if (!mountedRef.current)
+                return;
             if (err instanceof ApiError && err.status === 401)
             {
                 await onSessionExpired();
@@ -198,7 +238,8 @@ export function UserProfileScreen({
         }
         finally
         {
-            setBusy(false);
+            if (mountedRef.current)
+                setBusy(false);
         }
     }
 
@@ -209,8 +250,8 @@ export function UserProfileScreen({
             const res = await sendFriendRequest(apiUrl, userId, tokensRef.current, syncTokens);
             if (res.status === 'ACCEPTED')
                 return 'Vous êtes maintenant amis ! Ses infos Amis sont débloquées.';
-            return 'Demande d ami envoyée.';
-        }, 'Impossible d envoyer la demande.');
+            return 'Demande d\'ami envoyée.';
+        }, 'Impossible d\'envoyer la demande.');
     }
 
     async function handleAccept(): Promise<void>
@@ -221,7 +262,7 @@ export function UserProfileScreen({
         {
             await acceptFriendRequest(apiUrl, incomingRequestId, tokensRef.current, syncTokens);
             return 'Demande acceptée ! Ses infos Amis sont maintenant visibles.';
-        }, 'Impossible d accepter la demande.');
+        }, 'Impossible d\'accepter la demande.');
     }
 
     async function handleReject(): Promise<void>
@@ -237,6 +278,8 @@ export function UserProfileScreen({
 
     async function handleRemove(): Promise<void>
     {
+        if (busy)
+            return;
         if (relation === 'friend')
         {
             const ok = await confirmAction(
@@ -300,12 +343,19 @@ export function UserProfileScreen({
             <View style={styles.settingsWrap}>
                 <View style={styles.sectionCard}>
                     <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
-                    <SimpleButton
-                        title="← Retour aux amis"
-                        onPress={() => onBack()}
-                        variant="outline"
-                        compact
-                    />
+                    <View style={styles.profileActionsRow}>
+                        <SimpleButton
+                            title="Réessayer"
+                            onPress={() => void loadAll(true)}
+                            compact
+                        />
+                        <SimpleButton
+                            title="← Retour aux amis"
+                            onPress={() => onBack()}
+                            variant="outline"
+                            compact
+                        />
+                    </View>
                 </View>
             </View>
         );
@@ -316,7 +366,15 @@ export function UserProfileScreen({
             <Text style={styles.badgeNeutralText}>Public</Text>
         </View>
     );
-    if (relation === 'friend')
+    if (isSelf)
+    {
+        badge = (
+            <View style={styles.badgeOk}>
+                <Text style={styles.badgeOkText}>Ton profil</Text>
+            </View>
+        );
+    }
+    if (!isSelf && relation === 'friend')
     {
         badge = (
             <View style={styles.badgeOk}>
@@ -433,37 +491,50 @@ export function UserProfileScreen({
                     {badge}
                 </View>
                 <View style={styles.profileActionsRow}>
-                    {primaryActions}
-                    <SimpleButton
-                        title="Bloquer"
-                        onPress={handleBlock}
-                        disabled={busy}
-                        variant="danger"
-                        compact
-                    />
+                    {isSelf && (
+                        <SimpleButton
+                            title="Gérer mon profil →"
+                            onPress={onGoMyProfile}
+                            compact
+                        />
+                    )}
+                    {!isSelf && primaryActions}
+                    {!isSelf && (
+                        <SimpleButton
+                            title="Bloquer"
+                            onPress={handleBlock}
+                            disabled={busy}
+                            variant="danger"
+                            compact
+                        />
+                    )}
                 </View>
             </View>
 
             <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>Profil filtré (V.1)</Text>
+                <Text style={styles.sectionTitle}>Profil</Text>
                 <Text style={styles.sectionSub}>
-                    Filtrage appliqué côté serveur selon votre relation.
+                    Visibilité appliquée côté serveur selon votre relation.
                 </Text>
 
-                <Text style={styles.groupLabel}>Niveau 1 — Public</Text>
+                <Text style={styles.groupLabel}>Public</Text>
                 {renderValueRow('Bio', profile.bio)}
 
-                <Text style={styles.groupLabel}>Niveau 2 — Amis uniquement</Text>
+                <Text style={styles.groupLabel}>Amis uniquement</Text>
                 {friendsSection}
 
-                <Text style={styles.groupLabel}>Niveau 3 — Privé</Text>
-                <View style={styles.lockBox}>
-                    <Text style={styles.lockText}>
-                        Toujours masqué aux autres utilisateurs (email, téléphone et adresse jamais transmis).
-                    </Text>
-                </View>
+                {!isSelf && (
+                    <View>
+                        <Text style={styles.groupLabel}>Privé</Text>
+                        <View style={styles.lockBox}>
+                            <Text style={styles.lockText}>
+                                Toujours masqué aux autres utilisateurs (email, téléphone et adresse jamais transmis).
+                            </Text>
+                        </View>
+                    </View>
+                )}
 
-                <Text style={styles.groupLabel}>Niveau 4 — Préférences musicales</Text>
+                <Text style={styles.groupLabel}>Préférences musicales</Text>
                 {renderTagRow('Genres favoris', profile.musicPreferences?.genres)}
                 {renderTagRow('Artistes favoris', profile.musicPreferences?.artists)}
                 {renderTagRow('Ambiances / moods', profile.musicPreferences?.moods)}

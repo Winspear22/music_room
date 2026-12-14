@@ -49,9 +49,6 @@ services:
     image: postgres:17
     container_name: postgres_db
     restart: unless-stopped
-    env_file:
-      - path: .env
-        required: true
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -71,10 +68,7 @@ services:
     image: redis:8
     container_name: redis_db
     restart: unless-stopped
-    env_file: #pas nécéssaire car command gère le mdp, je le laisse pour la structure
-      - path: .env
-        required: true
-    environment: #pas nécéssaire car command gère le mdp, je le laisse pour la structure
+    environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     ports:
       - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"

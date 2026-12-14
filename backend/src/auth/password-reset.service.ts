@@ -10,7 +10,13 @@
 /*                                                                            */
 /* ************************************************************************** */
 
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+    BadRequestException,
+    ConflictException,
+    Inject,
+    Injectable,
+    NotFoundException,
+} from '@nestjs/common';
 import { type ConfigType } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'node:crypto';
@@ -21,6 +27,7 @@ import { User } from '../users/entities/user.entity.js';
 import { AuthToken, AuthTokenType } from './entities/auth-token.entity.js';
 import { RefreshToken } from './entities/refresh-token.entity.js';
 import { PasswordService } from './password.service.js';
+import { SessionService } from './session.service.js';
 
 @Injectable()
 export class PasswordResetService
@@ -29,6 +36,7 @@ export class PasswordResetService
         @InjectRepository(User)
         private readonly usersRepo: Repository<User>,
         private readonly passwordService: PasswordService,
+        private readonly sessionService: SessionService,
         private readonly mailService: MailService,
         private readonly dataSource: DataSource,
         @Inject(authConfig.KEY)
@@ -90,7 +98,7 @@ export class PasswordResetService
 
         const newPasswordHash = await this.passwordService.hashPassword(newPassword);
 
-        await this.dataSource.transaction(async (manager) =>
+        const affectedUserId = await this.dataSource.transaction(async (manager) =>
         {
             // Verrou SQL FOR UPDATE : empêche une double consommation concurrente du token
             const row = await manager
@@ -114,8 +122,73 @@ export class PasswordResetService
                 { userId: row.userId, revokedAt: IsNull() },
                 { revokedAt: new Date() },
             );
+            return row.userId;
         });
 
+        await this.sessionService.revokeAllAccessTokens(affectedUserId);
         return { message: 'Password updated successfully' };
+    }
+
+    // Permet à un compte 100 % OAuth de définir un 1er mot de passe, ou à un compte existant de le changer
+    async setPassword(
+        userId: string,
+        newPassword: string,
+        currentPassword?: string,
+    ): Promise<{ message: string; sessionsRevoked: boolean }>
+    {
+        const existing = await this.usersRepo
+            .createQueryBuilder('u')
+            .addSelect('u.passwordHash')
+            .where('u.id = :id', { id: userId })
+            .getOne();
+        if (!existing)
+            throw new NotFoundException('User not found');
+
+        const hadPasswordBefore = Boolean(existing.passwordHash);
+        if (existing.passwordHash)
+        {
+            if (!currentPassword)
+                throw new BadRequestException('Current password is required');
+            const valid = await this.passwordService.verifyPassword(existing.passwordHash, currentPassword);
+            if (!valid)
+                throw new BadRequestException('Current password is incorrect');
+        }
+
+        const newPasswordHash = await this.passwordService.hashPassword(newPassword);
+
+        const sessionsRevoked = await this.dataSource.transaction(async (manager) =>
+        {
+            const row = await manager
+                .createQueryBuilder(User, 'u')
+                .setLock('pessimistic_write')
+                .addSelect('u.passwordHash')
+                .where('u.id = :id', { id: userId })
+                .getOne();
+            if (!row)
+                throw new NotFoundException('User not found');
+
+            const hasPasswordNow = Boolean(row.passwordHash);
+            if (!hadPasswordBefore && hasPasswordNow)
+                throw new ConflictException('Password was already set; provide currentPassword to change it');
+
+            await manager.update(User, row.id, { passwordHash: newPasswordHash });
+            if (hasPasswordNow)
+            {
+                await manager.update(
+                    RefreshToken,
+                    { userId: row.id, revokedAt: IsNull() },
+                    { revokedAt: new Date() },
+                );
+                return true;
+            }
+            return false;
+        });
+
+        if (sessionsRevoked)
+        {
+            await this.sessionService.revokeAllAccessTokens(userId);
+            return { message: 'Password updated successfully', sessionsRevoked: true };
+        }
+        return { message: 'Password set successfully', sessionsRevoked: false };
     }
 }

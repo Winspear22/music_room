@@ -12,7 +12,7 @@
 
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
 
 function trimString({ value }: { value: unknown }): unknown
 {
@@ -39,7 +39,9 @@ export class LoginDto
 export class RefreshTokenDto
 {
     @ApiProperty()
+    @Transform(trimString)
     @IsString()
     @IsNotEmpty()
+    @Matches(/^[a-f0-9]{96}$/, { message: 'refreshToken must be a valid 96-char hex token' })
     refreshToken!: string;
 }
