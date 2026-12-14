@@ -12,6 +12,7 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
+import { ChibiIcon, type ChibiIconName } from '../components/ChibiIcon';
 import { SimpleButton } from '../components/SimpleButton';
 import { UserAvatar } from '../components/UserAvatar';
 import { COLORS, styles } from '../styles/styles';
@@ -219,9 +220,7 @@ export function HomeScreen({
                             }}
                         >
                             <View style={styles.userRowLeft}>
-                                <View style={styles.iconBtn}>
-                                    <Ionicons name={item.icon} size={20} color={COLORS.accent} />
-                                </View>
+                                <ChibiIcon name={item.tab} variant="card" active={item.ready} />
                                 <View style={styles.listRowText}>
                                     <Text style={styles.listRowTitle} numberOfLines={1}>
                                         {item.title}
@@ -251,6 +250,7 @@ export function HomeScreen({
 
 interface WipSectionProps
 {
+    chibi: ChibiIconName;
     icon: keyof typeof Ionicons.glyphMap;
     badge: string;
     title: string;
@@ -258,7 +258,7 @@ interface WipSectionProps
     onGoHome: () => void;
 }
 
-export function WipSection({ icon, badge, title, description, onGoHome }: WipSectionProps)
+export function WipSection({ chibi, icon, badge, title, description, onGoHome }: WipSectionProps)
 {
     return (
         <View style={styles.settingsWrap}>
@@ -267,7 +267,12 @@ export function WipSection({ icon, badge, title, description, onGoHome }: WipSec
                     <Ionicons name={icon} size={14} color={COLORS.accent} />
                     <Text style={styles.heroBadgeText}>{badge.toUpperCase()}</Text>
                 </View>
-                <Text style={styles.title}>{title}</Text>
+                <View style={[styles.profileHeader, { marginBottom: 12 }]}>
+                    <ChibiIcon name={chibi} variant="hero" active />
+                    <View style={styles.profileMeta}>
+                        <Text style={[styles.title, { marginBottom: 0 }]}>{title}</Text>
+                    </View>
+                </View>
                 <Text style={[styles.subtitle, { color: COLORS.textSecondary }]}>{description}</Text>
                 <View style={styles.actionsWrap}>
                     <SimpleButton

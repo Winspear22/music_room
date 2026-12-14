@@ -53,6 +53,7 @@ import {
     type StoredTokens,
     subscribeWebTokenSync,
 } from './src/api/storage';
+import { ChibiIcon, type ChibiIconName } from './src/components/ChibiIcon';
 import { ConfirmProvider, useConfirm } from './src/components/ConfirmModal';
 import { MangaBackdrop } from './src/components/MangaBackdrop';
 import { SimpleButton } from './src/components/SimpleButton';
@@ -120,13 +121,14 @@ const SCREEN_TITLES: Record<Screen, string> = {
 const APP_TABS: Array<{
     id: Screen;
     label: string;
+    chibi?: ChibiIconName;
     icon: keyof typeof Ionicons.glyphMap;
     activeIcon: keyof typeof Ionicons.glyphMap;
 }> = [
-    { id: 'home', label: 'Accueil', icon: 'home-outline', activeIcon: 'home' },
-    { id: 'rooms', label: 'Salles', icon: 'radio-outline', activeIcon: 'radio' },
-    { id: 'playlists', label: 'Playlists', icon: 'musical-notes-outline', activeIcon: 'musical-notes' },
-    { id: 'friends', label: 'Amis', icon: 'people-outline', activeIcon: 'people' },
+    { id: 'home', label: 'Accueil', chibi: 'home', icon: 'home-outline', activeIcon: 'home' },
+    { id: 'rooms', label: 'Salles', chibi: 'rooms', icon: 'radio-outline', activeIcon: 'radio' },
+    { id: 'playlists', label: 'Playlists', chibi: 'playlists', icon: 'musical-notes-outline', activeIcon: 'musical-notes' },
+    { id: 'friends', label: 'Amis', chibi: 'friends', icon: 'people-outline', activeIcon: 'people' },
     { id: 'profile', label: 'Profil', icon: 'person-outline', activeIcon: 'person' },
 ];
 
@@ -846,7 +848,8 @@ function AppShell()
                                     ];
                                 }}
                             >
-                                <Ionicons name={iconName} size={16} color={pillText} />
+                                {tab.chibi && <ChibiIcon name={tab.chibi} variant="navbar" active={active} />}
+                                {!tab.chibi && <Ionicons name={iconName} size={16} color={pillText} />}
                                 <Text style={[styles.navPillText, { color: pillText }]}>
                                     {tab.label}
                                 </Text>
@@ -956,7 +959,18 @@ function AppShell()
                             accessibilityLabel={tab.label}
                             accessibilityState={{ selected: active }}
                         >
-                            <Ionicons name={iconName} size={22} color={color} />
+                            {tab.chibi && <ChibiIcon name={tab.chibi} variant="tabBar" active={active} />}
+                            {!tab.chibi && tab.id === 'profile' && currentUser && (
+                                <UserAvatar
+                                    username={currentUser.username}
+                                    displayName={currentUser.displayName}
+                                    avatarUrl={currentUser.avatarUrl}
+                                    size="xs"
+                                />
+                            )}
+                            {!tab.chibi && (tab.id !== 'profile' || !currentUser) && (
+                                <Ionicons name={iconName} size={22} color={color} />
+                            )}
                             <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
                                 {tab.label}
                             </Text>
@@ -1017,6 +1031,7 @@ function AppShell()
                     keyboardShouldPersistTaps="handled"
                 >
                     <WipSection
+                        chibi="rooms"
                         icon="radio-outline"
                         badge="Prochaine étape · Temps réel"
                         title="Salles & Votes en direct"
@@ -1037,6 +1052,7 @@ function AppShell()
                     keyboardShouldPersistTaps="handled"
                 >
                     <WipSection
+                        chibi="playlists"
                         icon="musical-notes-outline"
                         badge="Prochaine étape · Collaboratif"
                         title="Playlists collaboratives"

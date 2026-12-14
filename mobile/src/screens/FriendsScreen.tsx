@@ -37,6 +37,7 @@ import {
     unblockUser,
 } from '../api/friends';
 import { AlertBanner } from '../components/AlertBanner';
+import { ChibiIcon } from '../components/ChibiIcon';
 import { useConfirm } from '../components/ConfirmModal';
 import { SimpleButton } from '../components/SimpleButton';
 import { SkeletonCard } from '../components/Skeleton';
@@ -847,11 +848,14 @@ export function FriendsScreen({
             <View style={styles.settingsWrap}>
                 <View style={styles.sectionCard}>
                     <View style={styles.sectionHeaderRow}>
-                        <View style={styles.listRowText}>
-                            <Text style={[styles.title, { marginBottom: 2 }]}>Amis</Text>
-                            <Text style={styles.listRowSub}>
-                                Gère ton réseau, tes demandes et tes blocages.
-                            </Text>
+                        <View style={styles.userRowLeft}>
+                            <ChibiIcon name="friends" variant="card" active />
+                            <View style={styles.listRowText}>
+                                <Text style={[styles.title, { marginBottom: 2 }]}>Amis</Text>
+                                <Text style={styles.listRowSub}>
+                                    Gère ton réseau, tes demandes et tes blocages.
+                                </Text>
+                            </View>
                         </View>
                         <SimpleButton
                             title="Actualiser"

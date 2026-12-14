@@ -66,8 +66,8 @@ export function UserAvatar({ username, displayName, avatarUrl, size = 'md' }: Us
     let fontSize = 17;
     if (size === 'xs')
     {
-        dim = 28;
-        fontSize = 11;
+        dim = 34;
+        fontSize = 13;
     }
     if (size === 'sm')
     {
