@@ -6,14 +6,14 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 05:24:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 05:24:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:10:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
+import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { ApiError, type TokenPair } from '../api/client';
-import { confirmAction } from '../api/confirm';
 import {
     acceptFriendRequest,
     blockUser,
@@ -25,9 +25,12 @@ import {
     sendFriendRequest,
 } from '../api/friends';
 import { AlertBanner } from '../components/AlertBanner';
+import { useConfirm } from '../components/ConfirmModal';
 import { SimpleButton } from '../components/SimpleButton';
+import { SkeletonCard } from '../components/Skeleton';
+import { useToast } from '../components/ToastProvider';
 import { UserAvatar } from '../components/UserAvatar';
-import { styles } from '../styles/styles';
+import { COLORS, styles } from '../styles/styles';
 
 type RelationState = 'friend' | 'incoming' | 'outgoing' | 'none';
 
@@ -42,41 +45,21 @@ interface UserProfileScreenProps
     onGoMyProfile: () => void;
 }
 
-function renderValueRow(label: string, value: string | null | undefined)
+function formatMemberSince(iso?: string): string
 {
-    let content = <Text style={styles.valueEmpty}>Non renseigné</Text>;
-    if (value && value.trim() !== '')
-        content = <Text style={styles.valueText}>{value}</Text>;
-    return (
-        <View style={styles.infoRow}>
-            <Text style={styles.label}>{label}</Text>
-            {content}
-        </View>
-    );
-}
-
-function renderTagRow(label: string, items: string[] | undefined)
-{
-    const list = items ?? [];
-    let content = <Text style={styles.valueEmpty}>Non renseigné</Text>;
-    if (list.length > 0)
+    if (!iso)
+        return '';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime()))
+        return '';
+    try
     {
-        content = (
-            <View style={styles.chipList}>
-                {list.map((tag, index) => (
-                    <View key={`${tag}-${index}`} style={styles.chip}>
-                        <Text style={styles.chipText}>{tag}</Text>
-                    </View>
-                ))}
-            </View>
-        );
+        return `Membre depuis ${date.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}`;
     }
-    return (
-        <View style={styles.infoRow}>
-            <Text style={styles.label}>{label}</Text>
-            {content}
-        </View>
-    );
+    catch
+    {
+        return '';
+    }
 }
 
 export function UserProfileScreen({
@@ -89,6 +72,8 @@ export function UserProfileScreen({
     onGoMyProfile,
 }: UserProfileScreenProps)
 {
+    const { showToast } = useToast();
+    const { confirm } = useConfirm();
     const tokensRef = useRef<TokenPair>(tokens);
     tokensRef.current = tokens;
     const loadSeqRef = useRef(0);
@@ -99,9 +84,9 @@ export function UserProfileScreen({
     const [isSelf, setIsSelf] = useState(false);
     const [incomingRequestId, setIncomingRequestId] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const [success, setSuccess] = useState('');
 
     useEffect(() =>
     {
@@ -118,25 +103,27 @@ export function UserProfileScreen({
         await onTokensRefreshed(next);
     }
 
-    async function loadAll(showLoader = false): Promise<boolean>
+    async function loadAll(mode: 'initial' | 'pull' | 'silent' = 'silent'): Promise<boolean>
     {
         const seq = loadSeqRef.current + 1;
         loadSeqRef.current = seq;
-        if (showLoader)
+        if (mode === 'initial')
             setLoading(true);
+        if (mode === 'pull')
+            setRefreshing(true);
         try
         {
             const data = await getUserProfile(apiUrl, userId, tokensRef.current, syncTokens);
             if (!mountedRef.current || seq !== loadSeqRef.current)
                 return false;
 
-            // Le serveur ne renvoie `email` que lorsque le viewer consulte son propre UUID
             if (typeof data.email === 'string' && data.email.length > 0)
             {
                 setProfile(data);
                 setIsSelf(true);
                 setRelation('none');
                 setIncomingRequestId(null);
+                setError('');
                 return true;
             }
 
@@ -146,6 +133,7 @@ export function UserProfileScreen({
 
             setIsSelf(false);
             setProfile(data);
+            setError('');
 
             const isFriend = overview.friends.some((f) => f.id === userId);
             const incoming = overview.incoming.find((r) => r.user.id === userId);
@@ -196,16 +184,20 @@ export function UserProfileScreen({
         }
         finally
         {
-            if (showLoader && mountedRef.current && seq === loadSeqRef.current)
-                setLoading(false);
+            if (mountedRef.current && seq === loadSeqRef.current)
+            {
+                if (mode === 'initial')
+                    setLoading(false);
+                if (mode === 'pull')
+                    setRefreshing(false);
+            }
         }
     }
 
     useEffect(() =>
     {
         setError('');
-        setSuccess('');
-        void loadAll(true);
+        void loadAll('initial');
     }, [userId]);
 
     async function runAction(action: () => Promise<string>, fallback: string): Promise<void>
@@ -213,14 +205,12 @@ export function UserProfileScreen({
         if (busy)
             return;
         setBusy(true);
-        setError('');
-        setSuccess('');
         try
         {
             const msg = await action();
-            const refreshed = await loadAll(false);
+            const refreshed = await loadAll('silent');
             if (refreshed && mountedRef.current)
-                setSuccess(msg);
+                showToast(msg, 'success');
         }
         catch (err)
         {
@@ -231,10 +221,10 @@ export function UserProfileScreen({
                 await onSessionExpired();
                 return;
             }
+            let msg = fallback;
             if (err instanceof Error)
-                setError(err.message);
-            else
-                setError(fallback);
+                msg = err.message;
+            showToast(msg, 'error');
         }
         finally
         {
@@ -267,12 +257,20 @@ export function UserProfileScreen({
 
     async function handleReject(): Promise<void>
     {
-        if (!incomingRequestId)
+        if (busy || !incomingRequestId)
+            return;
+        const ok = await confirm({
+            title: 'Refuser cette demande ?',
+            message: 'Cet utilisateur ne pourra pas te renvoyer de demande pendant 24 h.',
+            confirmLabel: 'Refuser',
+            destructive: true,
+        });
+        if (!ok)
             return;
         await runAction(async () =>
         {
             await rejectFriendRequest(apiUrl, incomingRequestId, tokensRef.current, syncTokens);
-            return 'Demande refusée (cooldown 24 h activé).';
+            return 'Demande refusée (cooldown 24 h).';
         }, 'Impossible de refuser la demande.');
     }
 
@@ -282,10 +280,12 @@ export function UserProfileScreen({
             return;
         if (relation === 'friend')
         {
-            const ok = await confirmAction(
-                'Retirer cet ami ?',
-                'Tu ne verras plus ses informations réservées aux amis.',
-            );
+            const ok = await confirm({
+                title: 'Retirer cet ami ?',
+                message: 'Tu ne verras plus ses informations réservées aux amis.',
+                confirmLabel: 'Retirer',
+                destructive: true,
+            });
             if (!ok)
                 return;
         }
@@ -302,15 +302,16 @@ export function UserProfileScreen({
     {
         if (busy || !profile)
             return;
-        const ok = await confirmAction(
-            `Bloquer @${profile.username} ?`,
-            'Votre amitié sera supprimée et ce profil ne sera plus visible.',
-        );
+        const ok = await confirm({
+            title: `Bloquer @${profile.username} ?`,
+            message: 'Votre amitié sera supprimée et ce profil ne sera plus visible.',
+            confirmLabel: `Bloquer @${profile.username}`,
+            destructive: true,
+        });
         if (!ok)
             return;
 
         setBusy(true);
-        setError('');
         try
         {
             await blockUser(apiUrl, userId, tokensRef.current, syncTokens);
@@ -318,97 +319,149 @@ export function UserProfileScreen({
         }
         catch (err)
         {
+            if (!mountedRef.current)
+                return;
             if (err instanceof ApiError && err.status === 401)
             {
                 await onSessionExpired();
                 return;
             }
+            let msg = 'Impossible de bloquer cet utilisateur.';
             if (err instanceof Error)
-                setError(err.message);
-            else
-                setError('Impossible de bloquer cet utilisateur.');
+                msg = err.message;
+            showToast(msg, 'error');
         }
         finally
         {
-            setBusy(false);
+            if (mountedRef.current)
+                setBusy(false);
         }
     }
 
+    function renderValueRow(label: string, value: string | null | undefined)
+    {
+        let content = <Text style={styles.valueEmpty}>Non renseigné</Text>;
+        if (value && value.trim() !== '')
+            content = <Text style={styles.valueText}>{value}</Text>;
+        return (
+            <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>{label}</Text>
+                {content}
+            </View>
+        );
+    }
+
+    function renderTagRow(label: string, items: string[] | undefined)
+    {
+        const list = items ?? [];
+        let content = <Text style={styles.valueEmpty}>Non renseigné</Text>;
+        if (list.length > 0)
+        {
+            content = (
+                <View style={styles.chipList}>
+                    {list.map((tag, index) => (
+                        <View key={`${tag}-${index}`} style={styles.chip}>
+                            <Text style={styles.chipText}>{tag}</Text>
+                        </View>
+                    ))}
+                </View>
+            );
+        }
+        return (
+            <View style={styles.infoRow}>
+                <Text style={styles.infoLabel}>{label}</Text>
+                {content}
+            </View>
+        );
+    }
+
     if (loading)
-        return <Text style={styles.footerText}>Chargement du profil...</Text>;
+    {
+        return (
+            <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <View style={styles.settingsWrap}>
+                    <SkeletonCard />
+                    <SkeletonCard />
+                </View>
+            </ScrollView>
+        );
+    }
 
     if (!profile)
     {
         return (
-            <View style={styles.settingsWrap}>
-                <View style={styles.sectionCard}>
-                    <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
-                    <View style={styles.profileActionsRow}>
-                        <SimpleButton
-                            title="Réessayer"
-                            onPress={() => void loadAll(true)}
-                            compact
-                        />
-                        <SimpleButton
-                            title="← Retour aux amis"
-                            onPress={() => onBack()}
-                            variant="outline"
-                            compact
-                        />
+            <ScrollView style={styles.pageScroll} contentContainerStyle={styles.pageScrollContent}>
+                <View style={styles.settingsWrap}>
+                    <View style={styles.sectionCard}>
+                        <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
+                        <View style={styles.actionsWrap}>
+                            <SimpleButton
+                                title="Réessayer"
+                                icon="refresh"
+                                onPress={() => void loadAll('initial')}
+                                compact
+                            />
+                            <SimpleButton
+                                title="Retour aux amis"
+                                icon="arrow-back"
+                                onPress={() => onBack()}
+                                variant="outline"
+                                compact
+                            />
+                        </View>
                     </View>
                 </View>
-            </View>
+            </ScrollView>
         );
     }
 
-    let badge = (
-        <View style={styles.badgeNeutral}>
-            <Text style={styles.badgeNeutralText}>Public</Text>
-        </View>
-    );
+    let badgeBg = COLORS.surfaceSubtle;
+    let badgeBorder = COLORS.border;
+    let badgeColor = COLORS.textSecondary;
+    let badgeLabel = 'Public';
     if (isSelf)
     {
-        badge = (
-            <View style={styles.badgeOk}>
-                <Text style={styles.badgeOkText}>Ton profil</Text>
-            </View>
-        );
+        badgeBg = COLORS.successBg;
+        badgeBorder = COLORS.successBorder;
+        badgeColor = COLORS.successText;
+        badgeLabel = 'Ton profil';
     }
-    if (!isSelf && relation === 'friend')
+    else if (relation === 'friend')
     {
-        badge = (
-            <View style={styles.badgeOk}>
-                <Text style={styles.badgeOkText}>Ami</Text>
-            </View>
-        );
+        badgeBg = COLORS.successBg;
+        badgeBorder = COLORS.successBorder;
+        badgeColor = COLORS.successText;
+        badgeLabel = 'Ami';
     }
-    if (relation === 'incoming')
+    else if (relation === 'incoming')
     {
-        badge = (
-            <View style={styles.badgeWip}>
-                <Text style={styles.badgeWipText}>Demande reçue</Text>
-            </View>
-        );
+        badgeBg = COLORS.warningBg;
+        badgeBorder = COLORS.warningBorder;
+        badgeColor = COLORS.warningText;
+        badgeLabel = 'Demande reçue';
     }
-    if (relation === 'outgoing')
+    else if (relation === 'outgoing')
     {
-        badge = (
-            <View style={styles.badgeNeutral}>
-                <Text style={styles.badgeNeutralText}>En attente</Text>
-            </View>
-        );
+        badgeLabel = 'Demande envoyée';
     }
 
     let primaryActions = (
-        <SimpleButton title="Ajouter en ami" onPress={handleAdd} disabled={busy} compact />
+        <SimpleButton
+            title="Ajouter en ami"
+            icon="person-add-outline"
+            onPress={() => void handleAdd()}
+            loading={busy}
+            compact
+        />
     );
     if (relation === 'friend')
     {
         primaryActions = (
             <SimpleButton
                 title="Retirer des amis"
-                onPress={handleRemove}
-                disabled={busy}
+                icon="person-remove-outline"
+                onPress={() => void handleRemove()}
+                loading={busy}
                 variant="outline"
                 compact
             />
@@ -419,8 +472,8 @@ export function UserProfileScreen({
         primaryActions = (
             <SimpleButton
                 title="Annuler la demande"
-                onPress={handleRemove}
-                disabled={busy}
+                onPress={() => void handleRemove()}
+                loading={busy}
                 variant="outline"
                 compact
             />
@@ -430,10 +483,16 @@ export function UserProfileScreen({
     {
         primaryActions = (
             <View style={styles.rowActions}>
-                <SimpleButton title="Accepter" onPress={handleAccept} disabled={busy} compact />
+                <SimpleButton
+                    title="Accepter"
+                    icon="checkmark"
+                    onPress={() => void handleAccept()}
+                    loading={busy}
+                    compact
+                />
                 <SimpleButton
                     title="Refuser"
-                    onPress={handleReject}
+                    onPress={() => void handleReject()}
                     disabled={busy}
                     variant="outline"
                     compact
@@ -442,103 +501,136 @@ export function UserProfileScreen({
         );
     }
 
-    let friendsSection = (
-        <View style={styles.lockBox}>
-            <Text style={styles.lockText}>
-                Réservé aux amis — le serveur n'envoie pas la ville, la date de naissance, l'Instagram ni le lieu favori tant que vous n'êtes pas amis.
-            </Text>
-        </View>
-    );
-    if (profile.friendsInfo)
-    {
-        friendsSection = (
-            <View>
-                {renderValueRow('Ville', profile.friendsInfo.city)}
-                {renderValueRow('Date de naissance', profile.friendsInfo.birthDate)}
-                {renderValueRow('Instagram', profile.friendsInfo.instagramHandle)}
-                {renderValueRow('Lieu / club favori', profile.friendsInfo.favoriteVenue)}
-            </View>
-        );
-    }
+    const memberSince = formatMemberSince(profile.createdAt);
 
     return (
-        <View style={styles.settingsWrap}>
-            <View style={styles.backRow}>
-                <SimpleButton
-                    title="← Retour aux amis"
-                    onPress={() => onBack()}
-                    variant="outline"
-                    compact
+        <ScrollView
+            key={`user-${userId}`}
+            style={styles.pageScroll}
+            contentContainerStyle={styles.pageScrollContent}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={(
+                <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={() => void loadAll('pull')}
+                    tintColor={COLORS.accent}
                 />
-            </View>
-
-            <AlertBanner kind="success" message={success} onDismiss={() => setSuccess('')} />
-            <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
-
-            <View style={styles.sectionCard}>
-                <View style={styles.profileHeader}>
-                    <UserAvatar
-                        username={profile.username}
-                        displayName={profile.displayName}
-                        avatarUrl={profile.avatarUrl}
+            )}
+        >
+            <View style={styles.settingsWrap}>
+                <View style={styles.backRow}>
+                    <SimpleButton
+                        title="Retour aux amis"
+                        icon="arrow-back"
+                        onPress={() => onBack()}
+                        variant="outline"
+                        compact
                     />
-                    <View style={styles.profileMeta}>
-                        <Text style={styles.profileName}>
-                            {profile.displayName || profile.username}
-                        </Text>
-                        <Text style={styles.profileHandle}>@{profile.username}</Text>
-                    </View>
-                    {badge}
                 </View>
-                <View style={styles.profileActionsRow}>
-                    {isSelf && (
-                        <SimpleButton
-                            title="Gérer mon profil →"
-                            onPress={onGoMyProfile}
-                            compact
+
+                <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
+
+                <View style={styles.sectionCard}>
+                    <View style={styles.profileHeader}>
+                        <UserAvatar
+                            username={profile.username}
+                            displayName={profile.displayName}
+                            avatarUrl={profile.avatarUrl}
+                            size="lg"
                         />
-                    )}
-                    {!isSelf && primaryActions}
-                    {!isSelf && (
-                        <SimpleButton
-                            title="Bloquer"
-                            onPress={handleBlock}
-                            disabled={busy}
-                            variant="danger"
-                            compact
-                        />
-                    )}
-                </View>
-            </View>
-
-            <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>Profil</Text>
-                <Text style={styles.sectionSub}>
-                    Visibilité appliquée côté serveur selon votre relation.
-                </Text>
-
-                <Text style={styles.groupLabel}>Public</Text>
-                {renderValueRow('Bio', profile.bio)}
-
-                <Text style={styles.groupLabel}>Amis uniquement</Text>
-                {friendsSection}
-
-                {!isSelf && (
-                    <View>
-                        <Text style={styles.groupLabel}>Privé</Text>
-                        <View style={styles.lockBox}>
-                            <Text style={styles.lockText}>
-                                Toujours masqué aux autres utilisateurs (email, téléphone et adresse jamais transmis).
+                        <View style={styles.profileMeta}>
+                            <Text style={styles.profileName} numberOfLines={1}>
+                                {profile.displayName || profile.username}
                             </Text>
+                            <Text style={styles.profileHandle} numberOfLines={1}>
+                                @{profile.username}
+                            </Text>
+                            {memberSince !== '' && (
+                                <Text style={[styles.infoLabel, { marginTop: 4 }]}>
+                                    {memberSince}
+                                </Text>
+                            )}
+                        </View>
+                        <View
+                            style={[
+                                styles.badgePill,
+                                { backgroundColor: badgeBg, borderColor: badgeBorder },
+                            ]}
+                        >
+                            <Text style={[styles.badgePillText, { color: badgeColor }]}>{badgeLabel}</Text>
                         </View>
                     </View>
-                )}
 
-                <Text style={styles.groupLabel}>Préférences musicales</Text>
-                {renderTagRow('Genres favoris', profile.musicPreferences?.genres)}
-                {renderTagRow('Artistes favoris', profile.musicPreferences?.artists)}
-                {renderTagRow('Ambiances / moods', profile.musicPreferences?.moods)}
+                    <View style={styles.actionsWrap}>
+                        {isSelf && (
+                            <SimpleButton
+                                title="Gérer mon profil"
+                                icon="create-outline"
+                                onPress={onGoMyProfile}
+                                compact
+                            />
+                        )}
+                        {!isSelf && primaryActions}
+                        {!isSelf && (
+                            <SimpleButton
+                                title="Bloquer"
+                                icon="ban-outline"
+                                onPress={() => void handleBlock()}
+                                disabled={busy}
+                                variant="danger"
+                                compact
+                            />
+                        )}
+                    </View>
+                </View>
+
+                <View style={styles.sectionCard}>
+                    <View style={styles.sectionHeaderRow}>
+                        <View style={styles.sectionTitleRow}>
+                            <Ionicons name="globe-outline" size={18} color={COLORS.accent} />
+                            <Text style={styles.sectionTitle}>À propos</Text>
+                        </View>
+                    </View>
+                    {renderValueRow('Bio', profile.bio)}
+                </View>
+
+                <View style={styles.sectionCard}>
+                    <View style={styles.sectionHeaderRow}>
+                        <View style={styles.sectionTitleRow}>
+                            <Ionicons name="people-outline" size={18} color={COLORS.accent} />
+                            <Text style={styles.sectionTitle}>Infos amis</Text>
+                        </View>
+                    </View>
+                    {!profile.friendsInfo && (
+                        <View style={styles.lockBox}>
+                            <Ionicons name="lock-closed-outline" size={18} color={COLORS.textMuted} />
+                            <Text style={styles.lockText}>
+                                Ajoute @{profile.username} en ami pour débloquer sa ville, sa date de naissance, son Instagram et son lieu favori.
+                            </Text>
+                        </View>
+                    )}
+                    {profile.friendsInfo && (
+                        <View>
+                            {renderValueRow('Ville', profile.friendsInfo.city)}
+                            {renderValueRow('Date de naissance', profile.friendsInfo.birthDate)}
+                            {renderValueRow('Instagram', profile.friendsInfo.instagramHandle)}
+                            {renderValueRow('Lieu / club favori', profile.friendsInfo.favoriteVenue)}
+                        </View>
+                    )}
+                </View>
+
+                <View style={styles.sectionCard}>
+                    <View style={styles.sectionHeaderRow}>
+                        <View style={styles.sectionTitleRow}>
+                            <Ionicons name="musical-notes-outline" size={18} color={COLORS.accent} />
+                            <Text style={styles.sectionTitle}>Préférences musicales</Text>
+                        </View>
+                    </View>
+                    {renderTagRow('Genres favoris', profile.musicPreferences?.genres)}
+                    {renderTagRow('Artistes favoris', profile.musicPreferences?.artists)}
+                    {renderTagRow('Ambiances / moods', profile.musicPreferences?.moods)}
+                </View>
             </View>
-        </View>
+        </ScrollView>
     );
 }

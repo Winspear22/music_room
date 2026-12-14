@@ -6,14 +6,24 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 05:24:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 05:24:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:10:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+    ActivityIndicator,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    Text,
+    TextInput,
+    useWindowDimensions,
+    View,
+    type ViewStyle,
+} from 'react-native';
 import { ApiError, type TokenPair } from '../api/client';
-import { confirmAction } from '../api/confirm';
 import {
     acceptFriendRequest,
     blockUser,
@@ -27,17 +37,25 @@ import {
     unblockUser,
 } from '../api/friends';
 import { AlertBanner } from '../components/AlertBanner';
+import { useConfirm } from '../components/ConfirmModal';
 import { SimpleButton } from '../components/SimpleButton';
+import { SkeletonCard } from '../components/Skeleton';
+import { useToast } from '../components/ToastProvider';
 import { UserAvatar } from '../components/UserAvatar';
-import { styles } from '../styles/styles';
+import { COLORS, styles } from '../styles/styles';
 
-type FriendsSubTab = 'friends' | 'requests' | 'search' | 'blocked';
+export type FriendsSubTab = 'friends' | 'requests' | 'search' | 'blocked';
 
 interface FriendsScreenProps
 {
     apiUrl: string;
     tokens: TokenPair;
     initialNotice: string;
+    activeTab: FriendsSubTab;
+    searchQuery: string;
+    onChangeTab: (next: FriendsSubTab) => void;
+    onChangeSearchQuery: (next: string) => void;
+    onCountsChange: (friendsCount: number, incomingCount: number) => void;
     onTokensRefreshed: (next: TokenPair) => Promise<void>;
     onSessionExpired: () => Promise<void>;
     onViewUser: (userId: string) => void;
@@ -54,28 +72,36 @@ export function FriendsScreen({
     apiUrl,
     tokens,
     initialNotice,
+    activeTab,
+    searchQuery,
+    onChangeTab,
+    onChangeSearchQuery,
+    onCountsChange,
     onTokensRefreshed,
     onSessionExpired,
     onViewUser,
 }: FriendsScreenProps)
 {
+    const { showToast } = useToast();
+    const { confirm } = useConfirm();
+    const { width } = useWindowDimensions();
+    const isNarrow = width < 480;
+
     const tokensRef = useRef<TokenPair>(tokens);
     tokensRef.current = tokens;
     const searchSeqRef = useRef(0);
     const refreshSeqRef = useRef(0);
     const mountedRef = useRef(true);
 
-    const [tab, setTab] = useState<FriendsSubTab>('friends');
     const [overview, setOverview] = useState<FriendsOverview>(EMPTY_OVERVIEW);
-    const [query, setQuery] = useState('');
     const [results, setResults] = useState<PublicProfile[]>([]);
     const [hasSearched, setHasSearched] = useState(false);
     const [searching, setSearching] = useState(false);
+    const [searchFocused, setSearchFocused] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [loading, setLoading] = useState(true);
-    const [busy, setBusy] = useState(false);
+    const [busyKey, setBusyKey] = useState<string | null>(null);
     const [error, setError] = useState('');
-    const [success, setSuccess] = useState(initialNotice);
 
     useEffect(() =>
     {
@@ -89,7 +115,7 @@ export function FriendsScreen({
     useEffect(() =>
     {
         if (initialNotice)
-            setSuccess(initialNotice);
+            showToast(initialNotice, 'success');
     }, [initialNotice]);
 
     async function syncTokens(next: TokenPair): Promise<void>
@@ -98,7 +124,7 @@ export function FriendsScreen({
         await onTokensRefreshed(next);
     }
 
-    async function handleError(err: unknown, fallback: string): Promise<void>
+    async function handleError(err: unknown, fallback: string, useToastOnly = false): Promise<void>
     {
         if (!mountedRef.current)
             return;
@@ -107,10 +133,13 @@ export function FriendsScreen({
             await onSessionExpired();
             return;
         }
+        let msg = fallback;
         if (err instanceof Error)
-            setError(err.message);
+            msg = err.message;
+        if (useToastOnly)
+            showToast(msg, 'error');
         else
-            setError(fallback);
+            setError(msg);
     }
 
     async function refreshAll(showLoader = false): Promise<boolean>
@@ -127,6 +156,8 @@ export function FriendsScreen({
             if (!mountedRef.current || seq !== refreshSeqRef.current)
                 return false;
             setOverview(data);
+            setError('');
+            onCountsChange(data.friends.length, data.incoming.length);
             return true;
         }
         catch (err)
@@ -150,20 +181,22 @@ export function FriendsScreen({
     useEffect(() =>
     {
         void refreshAll(true);
-    }, []);
+    }, [apiUrl]);
 
-    async function handleSearch(): Promise<void>
+    async function runSearch(raw: string): Promise<void>
     {
-        const trimmed = query.trim();
-        setError('');
+        const trimmed = raw.trim();
         if (trimmed.length < 2)
         {
-            setError('Entre au moins 2 caractères pour rechercher un pseudo.');
+            searchSeqRef.current += 1;
+            setResults([]);
+            setHasSearched(false);
+            setSearching(false);
             return;
         }
         if (trimmed.length > 50)
         {
-            setError('La recherche ne peut pas dépasser 50 caractères.');
+            showToast('La recherche ne peut pas dépasser 50 caractères.', 'error');
             return;
         }
 
@@ -181,7 +214,7 @@ export function FriendsScreen({
         catch (err)
         {
             if (seq === searchSeqRef.current)
-                await handleError(err, 'Erreur pendant la recherche.');
+                await handleError(err, 'Erreur pendant la recherche.', true);
         }
         finally
         {
@@ -190,34 +223,57 @@ export function FriendsScreen({
         }
     }
 
-    async function runAction(action: () => Promise<string>, fallbackError: string): Promise<void>
+    // Recherche en direct avec debounce 300 ms dès 2 caractères
+    useEffect(() =>
     {
-        if (busy)
+        if (activeTab !== 'search')
+            return undefined;
+        const trimmed = searchQuery.trim();
+        if (trimmed.length < 2)
+        {
+            searchSeqRef.current += 1;
+            setResults([]);
+            setHasSearched(false);
+            setSearching(false);
+            return undefined;
+        }
+        const timer = setTimeout(() =>
+        {
+            void runSearch(trimmed);
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [searchQuery, activeTab]);
+
+    async function runAction(
+        key: string,
+        action: () => Promise<string>,
+        fallbackError: string,
+    ): Promise<void>
+    {
+        if (busyKey !== null)
             return;
-        setBusy(true);
-        setError('');
-        setSuccess('');
+        setBusyKey(key);
         try
         {
             const msg = await action();
             const refreshed = await refreshAll(false);
             if (refreshed && mountedRef.current)
-                setSuccess(msg);
+                showToast(msg, 'success');
         }
         catch (err)
         {
-            await handleError(err, fallbackError);
+            await handleError(err, fallbackError, true);
         }
         finally
         {
             if (mountedRef.current)
-                setBusy(false);
+                setBusyKey(null);
         }
     }
 
     async function handleAdd(user: PublicProfile): Promise<void>
     {
-        await runAction(async () =>
+        await runAction(`add-${user.id}`, async () =>
         {
             const res = await sendFriendRequest(apiUrl, user.id, tokensRef.current, syncTokens);
             if (res.status === 'ACCEPTED')
@@ -228,7 +284,7 @@ export function FriendsScreen({
 
     async function handleAccept(requestId: string, username: string): Promise<void>
     {
-        await runAction(async () =>
+        await runAction(`accept-${requestId}`, async () =>
         {
             await acceptFriendRequest(apiUrl, requestId, tokensRef.current, syncTokens);
             return `@${username} est maintenant dans tes amis !`;
@@ -237,16 +293,26 @@ export function FriendsScreen({
 
     async function handleReject(requestId: string, username: string): Promise<void>
     {
-        await runAction(async () =>
+        if (busyKey !== null)
+            return;
+        const ok = await confirm({
+            title: `Refuser @${username} ?`,
+            message: 'Cette personne ne pourra pas te renvoyer de demande pendant 24 h.',
+            confirmLabel: 'Refuser',
+            destructive: true,
+        });
+        if (!ok)
+            return;
+        await runAction(`reject-${requestId}`, async () =>
         {
             await rejectFriendRequest(apiUrl, requestId, tokensRef.current, syncTokens);
-            return `Demande de @${username} refusée (cooldown 24 h activé).`;
+            return `Demande de @${username} refusée (cooldown 24 h).`;
         }, 'Impossible de refuser la demande.');
     }
 
     async function handleCancelOutgoing(userId: string, username: string): Promise<void>
     {
-        await runAction(async () =>
+        await runAction(`cancel-${userId}`, async () =>
         {
             await removeFriend(apiUrl, userId, tokensRef.current, syncTokens);
             return `Demande vers @${username} annulée.`;
@@ -255,15 +321,17 @@ export function FriendsScreen({
 
     async function handleUnfriend(userId: string, username: string): Promise<void>
     {
-        if (busy)
+        if (busyKey !== null)
             return;
-        const ok = await confirmAction(
-            `Retirer @${username} ?`,
-            'Cette personne n\'aura plus accès à tes informations réservées aux amis.',
-        );
+        const ok = await confirm({
+            title: `Retirer @${username} ?`,
+            message: 'Cette personne n\'aura plus accès à tes informations réservées aux amis.',
+            confirmLabel: 'Retirer',
+            destructive: true,
+        });
         if (!ok)
             return;
-        await runAction(async () =>
+        await runAction(`remove-${userId}`, async () =>
         {
             await removeFriend(apiUrl, userId, tokensRef.current, syncTokens);
             return `@${username} retiré de tes amis.`;
@@ -272,15 +340,17 @@ export function FriendsScreen({
 
     async function handleBlock(userId: string, username: string): Promise<void>
     {
-        if (busy)
+        if (busyKey !== null)
             return;
-        const ok = await confirmAction(
-            `Bloquer @${username} ?`,
-            'Votre amitié sera supprimée et vous ne pourrez plus voir vos profils ni vous envoyer de demandes.',
-        );
+        const ok = await confirm({
+            title: `Bloquer @${username} ?`,
+            message: 'Votre amitié sera supprimée et vous ne pourrez plus voir vos profils ni vous envoyer de demandes.',
+            confirmLabel: `Bloquer @${username}`,
+            destructive: true,
+        });
         if (!ok)
             return;
-        await runAction(async () =>
+        await runAction(`block-${userId}`, async () =>
         {
             await blockUser(apiUrl, userId, tokensRef.current, syncTokens);
             setResults((prev) => prev.filter((item) => item.id !== userId));
@@ -290,26 +360,21 @@ export function FriendsScreen({
 
     async function handleUnblock(userId: string, username: string): Promise<void>
     {
-        if (busy)
+        if (busyKey !== null)
             return;
-        const ok = await confirmAction(
-            `Débloquer @${username} ?`,
-            'Tu lèves uniquement ton propre blocage (si cette personne t\'a aussi bloqué, son blocage reste actif).',
-        );
+        const ok = await confirm({
+            title: `Débloquer @${username} ?`,
+            message: 'Tu lèves uniquement ton propre blocage (si cette personne t\'a aussi bloqué, son blocage reste actif).',
+            confirmLabel: 'Débloquer',
+            destructive: false,
+        });
         if (!ok)
             return;
-        await runAction(async () =>
+        await runAction(`unblock-${userId}`, async () =>
         {
             await unblockUser(apiUrl, userId, tokensRef.current, syncTokens);
             return `@${username} a été débloqué.`;
         }, 'Impossible de débloquer cet utilisateur.');
-    }
-
-    function handleSwitchTab(nextTab: FriendsSubTab)
-    {
-        setError('');
-        setSuccess('');
-        setTab(nextTab);
     }
 
     function renderSearchAction(user: PublicProfile)
@@ -318,8 +383,14 @@ export function FriendsScreen({
         if (isFriend)
         {
             return (
-                <View style={styles.badgeOk}>
-                    <Text style={styles.badgeOkText}>Ami</Text>
+                <View
+                    style={[
+                        styles.badgePill,
+                        { backgroundColor: COLORS.successBg, borderColor: COLORS.successBorder },
+                    ]}
+                >
+                    <Ionicons name="checkmark" size={14} color={COLORS.successText} />
+                    <Text style={[styles.badgePillText, { color: COLORS.successText }]}>Ami</Text>
                 </View>
             );
         }
@@ -330,8 +401,10 @@ export function FriendsScreen({
             return (
                 <SimpleButton
                     title="Accepter"
-                    onPress={() => handleAccept(incomingReq.id, user.username)}
-                    disabled={busy}
+                    icon="checkmark"
+                    onPress={() => void handleAccept(incomingReq.id, user.username)}
+                    loading={busyKey === `accept-${incomingReq.id}`}
+                    disabled={busyKey !== null}
                     compact
                 />
             );
@@ -343,8 +416,9 @@ export function FriendsScreen({
             return (
                 <SimpleButton
                     title="Annuler"
-                    onPress={() => handleCancelOutgoing(user.id, user.username)}
-                    disabled={busy}
+                    onPress={() => void handleCancelOutgoing(user.id, user.username)}
+                    loading={busyKey === `cancel-${user.id}`}
+                    disabled={busyKey !== null}
                     variant="outline"
                     compact
                 />
@@ -354,51 +428,82 @@ export function FriendsScreen({
         return (
             <SimpleButton
                 title="Ajouter"
-                onPress={() => handleAdd(user)}
-                disabled={busy}
+                icon="person-add-outline"
+                onPress={() => void handleAdd(user)}
+                loading={busyKey === `add-${user.id}`}
+                disabled={busyKey !== null}
                 compact
             />
+        );
+    }
+
+    function renderEmpty(icon: keyof typeof Ionicons.glyphMap, title: string, subtitle: string, cta?: ReactNode)
+    {
+        return (
+            <View style={styles.emptyStateBox}>
+                <Ionicons name={icon} size={34} color={COLORS.textMuted} />
+                <Text style={styles.emptyStateTitle}>{title}</Text>
+                <Text style={styles.emptyStateSub}>{subtitle}</Text>
+                {cta && <View style={{ marginTop: 8 }}>{cta}</View>}
+            </View>
         );
     }
 
     function renderSubTabContent()
     {
         if (loading)
-            return <Text style={styles.emptyState}>Chargement...</Text>;
-
-        if (tab === 'friends')
         {
-            if (overview.friends.length === 0)
-            {
-                return (
-                    <View style={styles.sectionCard}>
-                        <Text style={styles.sectionTitle}>Mes amis</Text>
-                        <Text style={styles.emptyState}>
-                            Aucun ami pour le moment. Utilise l'onglet « Rechercher » pour ajouter quelqu'un !
-                        </Text>
-                        <View style={styles.homeActions}>
-                            <SimpleButton title="Rechercher un ami" onPress={() => setTab('search')} compact />
-                        </View>
-                    </View>
-                );
-            }
+            return (
+                <View style={styles.settingsWrap}>
+                    <SkeletonCard />
+                    <SkeletonCard />
+                </View>
+            );
+        }
 
+        let rowContainer: ViewStyle = styles.listRow;
+        if (isNarrow)
+            rowContainer = styles.listRowStack;
+
+        if (activeTab === 'friends')
+        {
             return (
                 <View style={styles.sectionCard}>
-                    <Text style={styles.sectionTitle}>Mes amis ({overview.friends.length})</Text>
+                    <View style={styles.sectionHeaderRow}>
+                        <View style={styles.sectionTitleRow}>
+                            <Ionicons name="people-outline" size={18} color={COLORS.accent} />
+                            <Text style={styles.sectionTitle}>
+                                Mes amis ({overview.friends.length})
+                            </Text>
+                        </View>
+                    </View>
                     <Text style={styles.sectionSub}>
-                        Clique sur un ami pour consulter son profil complet (niveau Amis).
+                        Clique sur un ami pour consulter son profil complet (ville, goûts musicaux...).
                     </Text>
+
+                    {overview.friends.length === 0 && renderEmpty(
+                        'people-outline',
+                        'Aucun ami pour l\'instant',
+                        'Recherche un pseudo pour commencer à créer ton crew Music Room.',
+                        <SimpleButton
+                            title="Rechercher des amis"
+                            icon="search"
+                            onPress={() => onChangeTab('search')}
+                            compact
+                        />,
+                    )}
+
                     {overview.friends.map((friend) =>
                     {
-                        let subtitle = `@${friend.username}`;
+                        let meta = `@${friend.username}`;
                         if (friend.friendsInfo?.city)
-                            subtitle = `@${friend.username} · ${friend.friendsInfo.city}`;
+                            meta = `${meta} · ${friend.friendsInfo.city}`;
                         return (
-                            <View key={friend.id} style={styles.listRow}>
+                            <View key={friend.id} style={rowContainer}>
                                 <Pressable
                                     style={styles.userRowLeft}
                                     onPress={() => onViewUser(friend.id)}
+                                    accessibilityRole="button"
                                 >
                                     <UserAvatar
                                         username={friend.username}
@@ -407,24 +512,34 @@ export function FriendsScreen({
                                         size="sm"
                                     />
                                     <View style={styles.listRowText}>
-                                        <Text style={styles.listRowTitle}>
+                                        <Text style={styles.listRowTitle} numberOfLines={1}>
                                             {friend.displayName || friend.username}
                                         </Text>
-                                        <Text style={styles.listRowSub}>{subtitle}</Text>
+                                        <Text style={styles.listRowSub} numberOfLines={1}>
+                                            {meta}
+                                        </Text>
                                     </View>
                                 </Pressable>
                                 <View style={styles.rowActions}>
                                     <SimpleButton
+                                        title="Profil"
+                                        onPress={() => onViewUser(friend.id)}
+                                        variant="outline"
+                                        compact
+                                    />
+                                    <SimpleButton
                                         title="Retirer"
-                                        onPress={() => handleUnfriend(friend.id, friend.username)}
-                                        disabled={busy}
+                                        onPress={() => void handleUnfriend(friend.id, friend.username)}
+                                        loading={busyKey === `remove-${friend.id}`}
+                                        disabled={busyKey !== null}
                                         variant="outline"
                                         compact
                                     />
                                     <SimpleButton
                                         title="Bloquer"
-                                        onPress={() => handleBlock(friend.id, friend.username)}
-                                        disabled={busy}
+                                        onPress={() => void handleBlock(friend.id, friend.username)}
+                                        loading={busyKey === `block-${friend.id}`}
+                                        disabled={busyKey !== null}
                                         variant="danger"
                                         compact
                                     />
@@ -436,20 +551,35 @@ export function FriendsScreen({
             );
         }
 
-        if (tab === 'requests')
+        if (activeTab === 'requests')
         {
-            let incomingBody = (
-                <Text style={styles.emptyState}>Aucune demande reçue en attente.</Text>
-            );
-            if (overview.incoming.length > 0)
-            {
-                incomingBody = (
-                    <View>
+            return (
+                <View style={styles.settingsWrap}>
+                    <View style={styles.sectionCard}>
+                        <View style={styles.sectionHeaderRow}>
+                            <View style={styles.sectionTitleRow}>
+                                <Ionicons name="mail-unread-outline" size={18} color={COLORS.accent} />
+                                <Text style={styles.sectionTitle}>
+                                    Demandes reçues ({overview.incoming.length})
+                                </Text>
+                            </View>
+                        </View>
+                        <Text style={styles.sectionSub}>
+                            Accepte une invitation ou refuse-la (cooldown 24 h côté expéditeur).
+                        </Text>
+
+                        {overview.incoming.length === 0 && renderEmpty(
+                            'mail-open-outline',
+                            'Aucune demande reçue',
+                            'Les nouvelles invitations apparaîtront ici avec une pastille dans la barre.',
+                        )}
+
                         {overview.incoming.map((req) => (
-                            <View key={req.id} style={styles.listRow}>
+                            <View key={req.id} style={rowContainer}>
                                 <Pressable
                                     style={styles.userRowLeft}
                                     onPress={() => onViewUser(req.user.id)}
+                                    accessibilityRole="button"
                                 >
                                     <UserAvatar
                                         username={req.user.username}
@@ -458,23 +588,28 @@ export function FriendsScreen({
                                         size="sm"
                                     />
                                     <View style={styles.listRowText}>
-                                        <Text style={styles.listRowTitle}>
+                                        <Text style={styles.listRowTitle} numberOfLines={1}>
                                             {req.user.displayName || req.user.username}
                                         </Text>
-                                        <Text style={styles.listRowSub}>@{req.user.username}</Text>
+                                        <Text style={styles.listRowSub} numberOfLines={1}>
+                                            @{req.user.username}
+                                        </Text>
                                     </View>
                                 </Pressable>
                                 <View style={styles.rowActions}>
                                     <SimpleButton
                                         title="Accepter"
-                                        onPress={() => handleAccept(req.id, req.user.username)}
-                                        disabled={busy}
+                                        icon="checkmark"
+                                        onPress={() => void handleAccept(req.id, req.user.username)}
+                                        loading={busyKey === `accept-${req.id}`}
+                                        disabled={busyKey !== null}
                                         compact
                                     />
                                     <SimpleButton
                                         title="Refuser"
-                                        onPress={() => handleReject(req.id, req.user.username)}
-                                        disabled={busy}
+                                        onPress={() => void handleReject(req.id, req.user.username)}
+                                        loading={busyKey === `reject-${req.id}`}
+                                        disabled={busyKey !== null}
                                         variant="outline"
                                         compact
                                     />
@@ -482,21 +617,30 @@ export function FriendsScreen({
                             </View>
                         ))}
                     </View>
-                );
-            }
 
-            let outgoingBody = (
-                <Text style={styles.emptyState}>Aucune demande envoyée en attente.</Text>
-            );
-            if (overview.outgoing.length > 0)
-            {
-                outgoingBody = (
-                    <View>
+                    <View style={styles.sectionCard}>
+                        <View style={styles.sectionHeaderRow}>
+                            <View style={styles.sectionTitleRow}>
+                                <Ionicons name="paper-plane-outline" size={18} color={COLORS.accent} />
+                                <Text style={styles.sectionTitle}>
+                                    Demandes envoyées ({overview.outgoing.length})
+                                </Text>
+                            </View>
+                        </View>
+                        <Text style={styles.sectionSub}>En attente de réponse.</Text>
+
+                        {overview.outgoing.length === 0 && renderEmpty(
+                            'paper-plane-outline',
+                            'Aucune demande en attente',
+                            'Tes invitations envoyées s\'affichent ici jusqu\'à acceptation.',
+                        )}
+
                         {overview.outgoing.map((req) => (
-                            <View key={req.id} style={styles.listRow}>
+                            <View key={req.id} style={rowContainer}>
                                 <Pressable
                                     style={styles.userRowLeft}
                                     onPress={() => onViewUser(req.user.id)}
+                                    accessibilityRole="button"
                                 >
                                     <UserAvatar
                                         username={req.user.username}
@@ -505,142 +649,122 @@ export function FriendsScreen({
                                         size="sm"
                                     />
                                     <View style={styles.listRowText}>
-                                        <Text style={styles.listRowTitle}>
+                                        <Text style={styles.listRowTitle} numberOfLines={1}>
                                             {req.user.displayName || req.user.username}
                                         </Text>
-                                        <Text style={styles.listRowSub}>@{req.user.username}</Text>
+                                        <Text style={styles.listRowSub} numberOfLines={1}>
+                                            @{req.user.username}
+                                        </Text>
                                     </View>
                                 </Pressable>
                                 <SimpleButton
                                     title="Annuler"
-                                    onPress={() => handleCancelOutgoing(req.user.id, req.user.username)}
-                                    disabled={busy}
+                                    onPress={() => void handleCancelOutgoing(req.user.id, req.user.username)}
+                                    loading={busyKey === `cancel-${req.user.id}`}
+                                    disabled={busyKey !== null}
                                     variant="outline"
                                     compact
                                 />
                             </View>
                         ))}
                     </View>
-                );
-            }
-
-            return (
-                <View style={styles.settingsWrap}>
-                    <View style={styles.sectionCard}>
-                        <Text style={styles.sectionTitle}>
-                            Demandes reçues ({overview.incoming.length})
-                        </Text>
-                        <Text style={styles.sectionSub}>
-                            Seul le profil public est visible tant que tu n'as pas accepté.
-                        </Text>
-                        {incomingBody}
-                    </View>
-                    <View style={styles.sectionCard}>
-                        <Text style={styles.sectionTitle}>
-                            Demandes envoyées ({overview.outgoing.length})
-                        </Text>
-                        {outgoingBody}
-                    </View>
                 </View>
             );
         }
 
-        if (tab === 'search')
+        if (activeTab === 'search')
         {
-            let resultsBody = (
-                <Text style={styles.emptyState}>
-                    Recherche par pseudo ou nom affiché (2 caractères minimum, jamais par email).
-                </Text>
-            );
-            if (hasSearched && results.length === 0)
-                resultsBody = <Text style={styles.emptyState}>Aucun utilisateur trouvé.</Text>;
-            if (results.length > 0)
-            {
-                resultsBody = (
-                    <View>
-                        {results.map((user) => (
-                            <View key={user.id} style={styles.listRow}>
-                                <Pressable
-                                    style={styles.userRowLeft}
-                                    onPress={() => onViewUser(user.id)}
-                                >
-                                    <UserAvatar
-                                        username={user.username}
-                                        displayName={user.displayName}
-                                        avatarUrl={user.avatarUrl}
-                                        size="sm"
-                                    />
-                                    <View style={styles.listRowText}>
-                                        <Text style={styles.listRowTitle}>
-                                            {user.displayName || user.username}
-                                        </Text>
-                                        <Text style={styles.listRowSub}>@{user.username}</Text>
-                                    </View>
-                                </Pressable>
-                                {renderSearchAction(user)}
-                            </View>
-                        ))}
-                    </View>
-                );
-            }
+            let searchBorder = COLORS.inputBorder;
+            if (searchFocused)
+                searchBorder = COLORS.inputFocus;
+
+            const trimmedLen = searchQuery.trim().length;
 
             return (
                 <View style={styles.sectionCard}>
-                    <Text style={styles.sectionTitle}>Rechercher un utilisateur</Text>
+                    <View style={styles.sectionHeaderRow}>
+                        <View style={styles.sectionTitleRow}>
+                            <Ionicons name="search-outline" size={18} color={COLORS.accent} />
+                            <Text style={styles.sectionTitle}>Rechercher des utilisateurs</Text>
+                        </View>
+                    </View>
                     <Text style={styles.sectionSub}>
-                        Clique sur un résultat pour voir son profil public ou l'ajouter.
+                        Recherche instantanée par pseudo ou nom affiché (jamais par email).
                     </Text>
-                    <View style={styles.searchRow}>
+
+                    <View style={[styles.searchBox, { borderColor: searchBorder }]}>
+                        <Ionicons name="search" size={18} color={COLORS.textMuted} />
                         <TextInput
                             style={styles.searchInput}
-                            value={query}
-                            onChangeText={setQuery}
-                            placeholder="ex. alice_music"
-                            placeholderTextColor="#9ca3af"
+                            value={searchQuery}
+                            onChangeText={onChangeSearchQuery}
+                            placeholder="Tape un pseudo (ex: alice, bob)..."
+                            placeholderTextColor={COLORS.placeholder}
                             autoCapitalize="none"
                             returnKeyType="search"
-                            onSubmitEditing={handleSearch}
+                            onSubmitEditing={() => void runSearch(searchQuery)}
+                            onFocus={() => setSearchFocused(true)}
+                            onBlur={() => setSearchFocused(false)}
+                            accessibilityLabel="Rechercher un utilisateur"
                         />
-                        <SimpleButton
-                            title="Chercher"
-                            onPress={handleSearch}
-                            loading={searching}
-                            compact
-                        />
+                        {searching && <ActivityIndicator size="small" color={COLORS.accent} />}
+                        {!searching && searchQuery.length > 0 && (
+                            <Pressable
+                                onPress={() => onChangeSearchQuery('')}
+                                hitSlop={8}
+                                accessibilityRole="button"
+                                accessibilityLabel="Effacer la recherche"
+                            >
+                                <Ionicons name="close-circle" size={20} color={COLORS.textMuted} />
+                            </Pressable>
+                        )}
                     </View>
-                    {resultsBody}
-                </View>
-            );
-        }
 
-        let blockedBody = <Text style={styles.emptyState}>Aucun utilisateur bloqué.</Text>;
-        if (overview.blocked.length > 0)
-        {
-            blockedBody = (
-                <View>
-                    {overview.blocked.map((entry) => (
-                        <View key={entry.id} style={styles.listRow}>
-                            <View style={styles.userRowLeft}>
+                    {trimmedLen === 1 && (
+                        <Text style={[styles.infoLabel, { marginBottom: 8 }]}>
+                            Tape encore 1 caractère pour lancer la recherche...
+                        </Text>
+                    )}
+
+                    {hasSearched && !searching && results.length === 0 && renderEmpty(
+                        'search-outline',
+                        'Aucun résultat',
+                        `Aucun compte vérifié trouvé pour « ${searchQuery.trim()} ».`,
+                    )}
+
+                    {results.map((user) => (
+                        <View key={user.id} style={rowContainer}>
+                            <Pressable
+                                style={styles.userRowLeft}
+                                onPress={() => onViewUser(user.id)}
+                                accessibilityRole="button"
+                            >
                                 <UserAvatar
-                                    username={entry.username}
-                                    displayName={entry.displayName}
-                                    avatarUrl={entry.avatarUrl}
+                                    username={user.username}
+                                    displayName={user.displayName}
+                                    avatarUrl={user.avatarUrl}
                                     size="sm"
                                 />
                                 <View style={styles.listRowText}>
-                                    <Text style={styles.listRowTitle}>
-                                        {entry.displayName || entry.username}
+                                    <Text style={styles.listRowTitle} numberOfLines={1}>
+                                        {user.displayName || user.username}
                                     </Text>
-                                    <Text style={styles.listRowSub}>@{entry.username}</Text>
+                                    <Text style={styles.listRowSub} numberOfLines={1}>
+                                        @{user.username}
+                                    </Text>
                                 </View>
+                            </Pressable>
+                            <View style={styles.rowActions}>
+                                {renderSearchAction(user)}
+                                <SimpleButton
+                                    title="Bloquer"
+                                    onPress={() => void handleBlock(user.id, user.username)}
+                                    loading={busyKey === `block-${user.id}`}
+                                    disabled={busyKey !== null}
+                                    variant="danger"
+                                    compact
+                                />
                             </View>
-                            <SimpleButton
-                                title="Débloquer"
-                                onPress={() => handleUnblock(entry.id, entry.username)}
-                                disabled={busy}
-                                variant="outline"
-                                compact
-                            />
                         </View>
                     ))}
                 </View>
@@ -649,13 +773,52 @@ export function FriendsScreen({
 
         return (
             <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>
-                    Utilisateurs bloqués ({overview.blocked.length})
-                </Text>
+                <View style={styles.sectionHeaderRow}>
+                    <View style={styles.sectionTitleRow}>
+                        <Ionicons name="ban-outline" size={18} color={COLORS.danger} />
+                        <Text style={styles.sectionTitle}>
+                            Utilisateurs bloqués ({overview.blocked.length})
+                        </Text>
+                    </View>
+                </View>
                 <Text style={styles.sectionSub}>
-                    Chaque blocage est indépendant : débloquer ne retire jamais le blocage de l'autre personne.
+                    Blocage indépendant : débloquer lève uniquement ton propre blocage.
                 </Text>
-                {blockedBody}
+
+                {overview.blocked.length === 0 && renderEmpty(
+                    'shield-checkmark-outline',
+                    'Aucun utilisateur bloqué',
+                    'Ta liste de blocage est vide.',
+                )}
+
+                {overview.blocked.map((item) => (
+                    <View key={item.id} style={rowContainer}>
+                        <View style={styles.userRowLeft}>
+                            <UserAvatar
+                                username={item.username}
+                                displayName={item.displayName}
+                                avatarUrl={item.avatarUrl}
+                                size="sm"
+                            />
+                            <View style={styles.listRowText}>
+                                <Text style={styles.listRowTitle} numberOfLines={1}>
+                                    {item.displayName || item.username}
+                                </Text>
+                                <Text style={styles.listRowSub} numberOfLines={1}>
+                                    @{item.username}
+                                </Text>
+                            </View>
+                        </View>
+                        <SimpleButton
+                            title="Débloquer"
+                            onPress={() => void handleUnblock(item.id, item.username)}
+                            loading={busyKey === `unblock-${item.id}`}
+                            disabled={busyKey !== null}
+                            variant="outline"
+                            compact
+                        />
+                    </View>
+                ))}
             </View>
         );
     }
@@ -668,47 +831,79 @@ export function FriendsScreen({
     ];
 
     return (
-        <View style={styles.settingsWrap}>
-            <View style={styles.sectionCard}>
-                <View style={styles.cardHeaderRow}>
-                    <View style={styles.listRowText}>
-                        <Text style={styles.title}>Amis</Text>
-                        <Text style={styles.listRowSub}>
-                            Gère tes amis, demandes, recherches et blocages.
-                        </Text>
+        <ScrollView
+            key="friends"
+            style={styles.pageScroll}
+            contentContainerStyle={styles.pageScrollContent}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={(
+                <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={() => void refreshAll(false)}
+                    tintColor={COLORS.accent}
+                />
+            )}
+        >
+            <View style={styles.settingsWrap}>
+                <View style={styles.sectionCard}>
+                    <View style={styles.sectionHeaderRow}>
+                        <View style={styles.listRowText}>
+                            <Text style={[styles.title, { marginBottom: 2 }]}>Amis</Text>
+                            <Text style={styles.listRowSub}>
+                                Gère ton réseau, tes demandes et tes blocages.
+                            </Text>
+                        </View>
+                        <SimpleButton
+                            title="Actualiser"
+                            icon="refresh"
+                            onPress={() => void refreshAll(false)}
+                            loading={refreshing}
+                            disabled={busyKey !== null || loading || refreshing}
+                            variant="outline"
+                            compact
+                        />
                     </View>
-                    <SimpleButton
-                        title="Actualiser"
-                        onPress={() => void refreshAll(false)}
-                        loading={refreshing}
-                        disabled={busy || loading || refreshing}
-                        variant="outline"
-                        compact
-                    />
+
+                    <View style={styles.segmentRow}>
+                        {tabs.map((item) =>
+                        {
+                            const active = activeTab === item.id;
+                            let bg = COLORS.surfaceSubtle;
+                            let border = COLORS.border;
+                            let textColor = COLORS.textSecondary;
+                            if (active)
+                            {
+                                bg = COLORS.accent;
+                                border = COLORS.accent;
+                                textColor = '#FFFFFF';
+                            }
+                            return (
+                                <Pressable
+                                    key={item.id}
+                                    onPress={() =>
+                                    {
+                                        setError('');
+                                        onChangeTab(item.id);
+                                    }}
+                                    accessibilityRole="tab"
+                                    accessibilityState={{ selected: active }}
+                                    style={[
+                                        styles.segmentBtn,
+                                        { backgroundColor: bg, borderColor: border },
+                                    ]}
+                                >
+                                    <Text style={[styles.segmentText, { color: textColor }]}>
+                                        {item.label}
+                                    </Text>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
                 </View>
-                <View style={styles.segmentRow}>
-                    {tabs.map((item) =>
-                    {
-                        const active = tab === item.id;
-                        return (
-                            <Pressable
-                                key={item.id}
-                                style={[styles.segmentBtn, active && styles.segmentBtnActive]}
-                                onPress={() => handleSwitchTab(item.id)}
-                            >
-                                <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                                    {item.label}
-                                </Text>
-                            </Pressable>
-                        );
-                    })}
-                </View>
+
+                <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
+                {renderSubTabContent()}
             </View>
-
-            <AlertBanner kind="success" message={success} onDismiss={() => setSuccess('')} />
-            <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
-
-            {renderSubTabContent()}
-        </View>
+        </ScrollView>
     );
 }

@@ -6,96 +6,241 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:56:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:18:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
+import { Ionicons } from '@expo/vector-icons';
 import { Pressable, Text, View } from 'react-native';
 import { SimpleButton } from '../components/SimpleButton';
-import { styles } from '../styles/styles';
+import { UserAvatar } from '../components/UserAvatar';
+import { COLORS, styles } from '../styles/styles';
 
 type UpcomingTab = 'rooms' | 'playlists' | 'friends';
+
+interface HomeUserSummary
+{
+    username: string;
+    displayName: string | null;
+    avatarUrl: string | null;
+}
 
 interface HomeScreenProps
 {
     isAuthenticated: boolean;
+    currentUser: HomeUserSummary | null;
+    friendsCount: number;
+    incomingCount: number;
     onGoLogin: () => void;
     onGoRegister: () => void;
     onGoProfile: () => void;
     onOpenTab: (tab: UpcomingTab) => void;
 }
 
-const UPCOMING_FEATURES: Array<{ tab: UpcomingTab; title: string; desc: string; ready: boolean }> = [
-    { tab: 'friends', title: 'Amis & Profils', desc: 'Recherche, demandes, blocage mutuel et profils par visibilité', ready: true },
-    { tab: 'rooms', title: 'Salles & Votes', desc: 'Événements musicaux et votes en direct pour le prochain morceau', ready: false },
-    { tab: 'playlists', title: 'Playlists collaboratives', desc: 'Édition multi-utilisateurs de playlists en temps réel', ready: false },
+const FEATURES: Array<{
+    tab: UpcomingTab;
+    icon: keyof typeof Ionicons.glyphMap;
+    title: string;
+    desc: string;
+    ready: boolean;
+}> = [
+    {
+        tab: 'friends',
+        icon: 'people-outline',
+        title: 'Amis & Profils',
+        desc: 'Recherche en direct, demandes, blocage mutuel et profils par visibilité',
+        ready: true,
+    },
+    {
+        tab: 'rooms',
+        icon: 'radio-outline',
+        title: 'Salles & Votes live',
+        desc: 'Événements musicaux et votes en temps réel pour le prochain morceau',
+        ready: false,
+    },
+    {
+        tab: 'playlists',
+        icon: 'musical-notes-outline',
+        title: 'Playlists collaboratives',
+        desc: 'Édition multi-utilisateurs de playlists en direct avec permissions',
+        ready: false,
+    },
 ];
 
 export function HomeScreen({
     isAuthenticated,
+    currentUser,
+    friendsCount,
+    incomingCount,
     onGoLogin,
     onGoRegister,
     onGoProfile,
     onOpenTab,
 }: HomeScreenProps)
 {
-    let heroTitle = 'Bienvenue sur Music Room';
-    let heroSubtitle = 'La page principale est en ce moment en travaux. Connecte-toi ou crée un compte pour accéder à ton espace.';
-    let actions = (
-        <View style={styles.homeActions}>
-            <SimpleButton title="Se connecter" onPress={onGoLogin} compact />
-            <SimpleButton title="Créer un compte" onPress={onGoRegister} variant="outline" compact />
-        </View>
-    );
-
+    let greeting = 'La musique se vote en direct.';
+    let subtitle = 'Crée ton espace, invite tes amis et prépare les sessions collaboratives sur mobile comme sur ordinateur.';
     if (isAuthenticated)
     {
-        heroTitle = 'Bravo, tu es connecté !';
-        heroSubtitle = 'Tu es sur la page principale, en ce moment en travaux.';
-        actions = (
-            <View style={styles.homeActions}>
-                <SimpleButton title="Voir mon profil" onPress={onGoProfile} compact />
-            </View>
-        );
+        const display = currentUser?.displayName || currentUser?.username || '';
+        greeting = 'Prêt pour une session ?';
+        if (display)
+            greeting = `Salut ${display}, prêt pour une session ?`;
+        subtitle = 'Retrouve ton crew, gère tes goûts musicaux et connecte tes comptes pour les sessions live.';
     }
+
+    let pendingValueColor = COLORS.text;
+    if (incomingCount > 0)
+        pendingValueColor = COLORS.accent;
 
     return (
         <View style={styles.settingsWrap}>
             <View style={styles.sectionCard}>
-                <View style={styles.badgeWip}>
-                    <Text style={styles.badgeWipText}>En travaux</Text>
+                <View style={styles.heroBadge}>
+                    <Ionicons name="sparkles" size={13} color={COLORS.accent} />
+                    <Text style={styles.heroBadgeText}>MUSIC ROOM · STUDIO LIVE</Text>
                 </View>
-                <Text style={styles.title}>{heroTitle}</Text>
-                <Text style={styles.subtitle}>{heroSubtitle}</Text>
-                {actions}
+
+                {isAuthenticated && currentUser && (
+                    <View style={[styles.profileHeader, { marginBottom: 14 }]}>
+                        <UserAvatar
+                            username={currentUser.username}
+                            displayName={currentUser.displayName}
+                            avatarUrl={currentUser.avatarUrl}
+                            size="md"
+                        />
+                        <View style={styles.profileMeta}>
+                            <Text style={[styles.title, { marginBottom: 2 }]}>{greeting}</Text>
+                            <Text style={styles.profileHandle}>@{currentUser.username}</Text>
+                        </View>
+                    </View>
+                )}
+
+                {(!isAuthenticated || !currentUser) && (
+                    <Text style={styles.title}>{greeting}</Text>
+                )}
+
+                <Text style={[styles.subtitle, { color: COLORS.textSecondary, marginBottom: 16 }]}>
+                    {subtitle}
+                </Text>
+
+                {isAuthenticated && (
+                    <View style={styles.statsRow}>
+                        <Pressable onPress={() => onOpenTab('friends')} style={styles.statCard}>
+                            <Text style={styles.statValue}>{friendsCount}</Text>
+                            <Text style={styles.statLabel}>Amis connectés</Text>
+                        </Pressable>
+                        <Pressable onPress={() => onOpenTab('friends')} style={styles.statCard}>
+                            <Text style={[styles.statValue, { color: pendingValueColor }]}>
+                                {incomingCount}
+                            </Text>
+                            <Text style={styles.statLabel}>Demandes en attente</Text>
+                        </Pressable>
+                    </View>
+                )}
+
+                <View style={styles.actionsWrap}>
+                    {!isAuthenticated && (
+                        <>
+                            <SimpleButton
+                                title="Se connecter"
+                                icon="log-in-outline"
+                                onPress={onGoLogin}
+                                compact
+                            />
+                            <SimpleButton
+                                title="Créer un compte"
+                                icon="person-add-outline"
+                                onPress={onGoRegister}
+                                variant="outline"
+                                compact
+                            />
+                        </>
+                    )}
+                    {isAuthenticated && (
+                        <>
+                            <SimpleButton
+                                title="Mes amis"
+                                icon="people-outline"
+                                onPress={() => onOpenTab('friends')}
+                                compact
+                            />
+                            <SimpleButton
+                                title="Mon profil"
+                                icon="person-outline"
+                                onPress={onGoProfile}
+                                variant="outline"
+                                compact
+                            />
+                        </>
+                    )}
+                </View>
             </View>
 
             <View style={styles.sectionCard}>
-                <Text style={styles.sectionTitle}>Fonctionnalités Music Room</Text>
+                <View style={styles.sectionHeaderRow}>
+                    <View style={styles.sectionTitleRow}>
+                        <Ionicons name="compass-outline" size={18} color={COLORS.accent} />
+                        <Text style={styles.sectionTitle}>Explorer Music Room</Text>
+                    </View>
+                </View>
                 <Text style={styles.sectionSub}>
-                    Accède aux modules prêts ou découvre ceux à venir.
+                    Accède aux espaces prêts dès maintenant ou découvre les prochains modules live.
                 </Text>
-                {UPCOMING_FEATURES.map((item) =>
+
+                {FEATURES.map((item) =>
                 {
-                    let statusTag = <Text style={styles.metaLink}>Bientôt →</Text>;
+                    let pillText = 'Bientôt';
+                    let pillBg = COLORS.surfaceSubtle;
+                    let pillBorder = COLORS.border;
+                    let pillColor = COLORS.textMuted;
                     if (item.ready)
                     {
+                        pillBg = COLORS.accentSoft;
+                        pillBorder = COLORS.accent;
+                        pillColor = COLORS.accent;
                         if (isAuthenticated)
-                            statusTag = <Text style={styles.inlineLink}>Ouvrir →</Text>;
+                            pillText = 'Ouvrir';
                         else
-                            statusTag = <Text style={styles.inlineLink}>Connexion →</Text>;
+                            pillText = 'Connexion';
                     }
+
                     return (
                         <Pressable
                             key={item.tab}
-                            style={styles.listRow}
                             onPress={() => onOpenTab(item.tab)}
+                            accessibilityRole="button"
+                            style={({ pressed }) =>
+                            {
+                                let opacity = 1;
+                                if (pressed)
+                                    opacity = 0.78;
+                                return [styles.listRow, { opacity }];
+                            }}
                         >
-                            <View style={styles.listRowText}>
-                                <Text style={styles.listRowTitle}>{item.title}</Text>
-                                <Text style={styles.listRowSub}>{item.desc}</Text>
+                            <View style={styles.userRowLeft}>
+                                <View style={styles.iconBtn}>
+                                    <Ionicons name={item.icon} size={20} color={COLORS.accent} />
+                                </View>
+                                <View style={styles.listRowText}>
+                                    <Text style={styles.listRowTitle} numberOfLines={1}>
+                                        {item.title}
+                                    </Text>
+                                    <Text style={styles.listRowSub} numberOfLines={2}>
+                                        {item.desc}
+                                    </Text>
+                                </View>
                             </View>
-                            {statusTag}
+                            <View
+                                style={[
+                                    styles.badgePill,
+                                    { backgroundColor: pillBg, borderColor: pillBorder },
+                                ]}
+                            >
+                                <Text style={[styles.badgePillText, { color: pillColor }]}>
+                                    {pillText}
+                                </Text>
+                            </View>
                         </Pressable>
                     );
                 })}
@@ -106,23 +251,32 @@ export function HomeScreen({
 
 interface WipSectionProps
 {
+    icon: keyof typeof Ionicons.glyphMap;
+    badge: string;
     title: string;
     description: string;
     onGoHome: () => void;
 }
 
-export function WipSection({ title, description, onGoHome }: WipSectionProps)
+export function WipSection({ icon, badge, title, description, onGoHome }: WipSectionProps)
 {
     return (
         <View style={styles.settingsWrap}>
             <View style={styles.sectionCard}>
-                <View style={styles.badgeWip}>
-                    <Text style={styles.badgeWipText}>En travaux</Text>
+                <View style={styles.heroBadge}>
+                    <Ionicons name={icon} size={14} color={COLORS.accent} />
+                    <Text style={styles.heroBadgeText}>{badge.toUpperCase()}</Text>
                 </View>
                 <Text style={styles.title}>{title}</Text>
-                <Text style={styles.subtitle}>{description}</Text>
-                <View style={styles.homeActions}>
-                    <SimpleButton title="← Retour à l'accueil" onPress={onGoHome} variant="outline" compact />
+                <Text style={[styles.subtitle, { color: COLORS.textSecondary }]}>{description}</Text>
+                <View style={styles.actionsWrap}>
+                    <SimpleButton
+                        title="Retour à l'accueil"
+                        icon="arrow-back"
+                        onPress={onGoHome}
+                        variant="outline"
+                        compact
+                    />
                 </View>
             </View>
         </View>

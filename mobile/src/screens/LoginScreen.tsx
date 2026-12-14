@@ -6,10 +6,11 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:13:04 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/14 04:50:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:06:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
+import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { ApiError, apiRequest, DEFAULT_API_URL, isValidTokenPair } from '../api/client';
@@ -17,8 +18,10 @@ import { formatProviderLabel, type OAuthProvider, startOAuthLogin } from '../api
 import { type StoredTokens } from '../api/storage';
 import { AlertBanner } from '../components/AlertBanner';
 import { Field, type FieldInputRef } from '../components/Field';
+import { OAuthButton } from '../components/OAuthButton';
 import { SimpleButton } from '../components/SimpleButton';
-import { styles } from '../styles/styles';
+import { useToast } from '../components/ToastProvider';
+import { COLORS, styles } from '../styles/styles';
 
 interface LoginScreenProps
 {
@@ -32,11 +35,7 @@ interface LoginScreenProps
     onGoReset: () => void;
 }
 
-const PROVIDERS: Array<{ id: OAuthProvider; label: string }> = [
-    { id: 'google', label: 'Google' },
-    { id: 'facebook', label: 'Facebook' },
-    { id: '42', label: 'Intra 42' },
-];
+const PROVIDERS: OAuthProvider[] = ['google', 'facebook', '42'];
 
 export function LoginScreen({
     apiUrl,
@@ -49,12 +48,12 @@ export function LoginScreen({
     onGoReset,
 }: LoginScreenProps)
 {
+    const { showToast } = useToast();
     const passwordRef = useRef<FieldInputRef | null>(null);
     const [email, setEmail] = useState(initialEmail);
     const [password, setPassword] = useState('');
     const [showServer, setShowServer] = useState(false);
     const [serverDraft, setServerDraft] = useState(apiUrl);
-    const [serverNotice, setServerNotice] = useState('');
     const [needsVerify, setNeedsVerify] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(initialError);
@@ -145,11 +144,10 @@ export function LoginScreen({
     async function handleApplyServer()
     {
         setError('');
-        setServerNotice('');
         try
         {
             await onChangeApiUrl(serverDraft);
-            setServerNotice('Adresse du serveur enregistrée.');
+            showToast('Adresse du serveur enregistrée.', 'success');
         }
         catch (err)
         {
@@ -163,10 +161,9 @@ export function LoginScreen({
     async function handleResetServer()
     {
         setError('');
-        setServerNotice('');
         setServerDraft(DEFAULT_API_URL);
         await onChangeApiUrl(DEFAULT_API_URL);
-        setServerNotice('Serveur par défaut restauré.');
+        showToast('Serveur par défaut restauré.', 'info');
     }
 
     let verifyLabel: string | undefined;
@@ -177,39 +174,6 @@ export function LoginScreen({
         verifyAction = () => onGoVerify(email.trim().toLowerCase());
     }
 
-    let serverBox = null;
-    if (showServer)
-    {
-        serverBox = (
-            <View style={styles.serverBox}>
-                <AlertBanner
-                    kind="success"
-                    message={serverNotice}
-                    onDismiss={() => setServerNotice('')}
-                />
-                <Field
-                    label="Adresse du serveur API"
-                    value={serverDraft}
-                    onChangeText={setServerDraft}
-                    placeholder={DEFAULT_API_URL}
-                    autoCapitalize="none"
-                    keyboardType="url"
-                    returnKeyType="done"
-                    onSubmitEditing={handleApplyServer}
-                />
-                <View style={styles.profileActionsRow}>
-                    <SimpleButton title="Appliquer" onPress={handleApplyServer} compact />
-                    <SimpleButton
-                        title="Par défaut"
-                        onPress={handleResetServer}
-                        variant="outline"
-                        compact
-                    />
-                </View>
-            </View>
-        );
-    }
-
     return (
         <View style={styles.authWrap}>
             <View style={styles.card}>
@@ -217,6 +181,7 @@ export function LoginScreen({
                 <Text style={styles.subtitle}>
                     Accède à tes salles musicales et playlists collaboratives.
                 </Text>
+
                 <AlertBanner
                     kind="error"
                     message={error}
@@ -224,6 +189,7 @@ export function LoginScreen({
                     actionLabel={verifyLabel}
                     onAction={verifyAction}
                 />
+
                 <Field
                     label="Adresse email"
                     value={email}
@@ -231,6 +197,8 @@ export function LoginScreen({
                     placeholder="alice@42.fr"
                     autoCapitalize="none"
                     keyboardType="email-address"
+                    autoComplete="email"
+                    textContentType="emailAddress"
                     returnKeyType="next"
                     onSubmitEditing={() => passwordRef.current?.focus()}
                 />
@@ -241,13 +209,21 @@ export function LoginScreen({
                     onChangeText={setPassword}
                     placeholder="••••••••••"
                     autoCapitalize="none"
+                    autoComplete="current-password"
+                    textContentType="password"
                     secureTextEntry
                     returnKeyType="go"
                     onSubmitEditing={handleLogin}
                     rightLinkLabel="Mot de passe oublié ?"
                     onRightLinkPress={onGoReset}
                 />
-                <SimpleButton title="Se connecter" onPress={handleLogin} loading={loading} />
+
+                <SimpleButton
+                    title="Se connecter"
+                    icon="log-in-outline"
+                    onPress={handleLogin}
+                    loading={loading}
+                />
 
                 <View style={styles.dividerRow}>
                     <View style={styles.dividerLine} />
@@ -256,32 +232,59 @@ export function LoginScreen({
                 </View>
 
                 <View style={styles.socialRow}>
-                    {PROVIDERS.map((item) => (
-                        <Pressable
-                            key={item.id}
-                            style={styles.socialButton}
-                            onPress={() => handleOAuth(item.id)}
+                    {PROVIDERS.map((provider) => (
+                        <OAuthButton
+                            key={provider}
+                            provider={provider}
+                            onPress={() => handleOAuth(provider)}
                             disabled={loading}
-                        >
-                            <Text style={styles.socialLabel}>{item.label}</Text>
-                        </Pressable>
+                        />
                     ))}
                 </View>
 
                 <View style={styles.cardFooter}>
                     <Text style={styles.footerText}>Pas encore de compte ?</Text>
-                    <Pressable onPress={onGoRegister}>
+                    <Pressable onPress={onGoRegister} hitSlop={8} accessibilityRole="link">
                         <Text style={styles.inlineLink}>S'inscrire</Text>
                     </Pressable>
                 </View>
             </View>
 
             <View style={styles.metaFooter}>
-                <Pressable onPress={() => setShowServer(!showServer)}>
-                    <Text style={styles.metaLink}>Serveur API</Text>
+                <Pressable
+                    onPress={() => setShowServer(!showServer)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    style={styles.navPill}
+                >
+                    <Ionicons name="server-outline" size={14} color={COLORS.textMuted} />
+                    <Text style={[styles.metaLink, { paddingVertical: 0 }]}>Serveur API</Text>
                 </Pressable>
             </View>
-            {serverBox}
+
+            {showServer && (
+                <View style={styles.serverBox}>
+                    <Field
+                        label="Adresse du serveur API"
+                        value={serverDraft}
+                        onChangeText={setServerDraft}
+                        placeholder={DEFAULT_API_URL}
+                        autoCapitalize="none"
+                        keyboardType="url"
+                        returnKeyType="done"
+                        onSubmitEditing={handleApplyServer}
+                    />
+                    <View style={styles.actionsWrap}>
+                        <SimpleButton title="Appliquer" onPress={handleApplyServer} compact />
+                        <SimpleButton
+                            title="Par défaut"
+                            onPress={handleResetServer}
+                            variant="outline"
+                            compact
+                        />
+                    </View>
+                </View>
+            )}
         </View>
     );
 }

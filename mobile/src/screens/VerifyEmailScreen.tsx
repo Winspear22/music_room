@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:03:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:06:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -82,7 +82,6 @@ export function VerifyEmailScreen({
         }
     }
 
-    // Clic direct depuis le mail (?token=...) -> 1 seule validation auto par token
     useEffect(() =>
     {
         if (initialToken !== '' && didAutoVerify.current !== initialToken)
@@ -128,37 +127,12 @@ export function VerifyEmailScreen({
             if (err instanceof Error)
                 setError(err.message);
             else
-                setError('Impossible de renvoyer le mail');
+                setError('Impossible de renvoyer le mail.');
         }
         finally
         {
             setLoading(false);
         }
-    }
-
-    let resendSection = null;
-    if (showResend)
-    {
-        resendSection = (
-            <View style={styles.resendWrap}>
-                <Field
-                    label="Adresse email"
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="alice@42.fr"
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    returnKeyType="send"
-                    onSubmitEditing={handleResend}
-                />
-                <SimpleButton
-                    title="Renvoyer le mail"
-                    onPress={handleResend}
-                    loading={loading}
-                    variant="outline"
-                />
-            </View>
-        );
     }
 
     let loginActionLabel: string | undefined;
@@ -169,12 +143,15 @@ export function VerifyEmailScreen({
         loginActionHandler = onBackToLogin;
     }
 
+    let subtitleText = 'Clique sur le bouton dans le mail reçu ou colle le code ci-dessous.';
+    if (email)
+        subtitleText = `Un mail de confirmation a été envoyé à ${email}. Clique sur le lien reçu ou colle le code ci-dessous.`;
+
     return (
         <View style={styles.card}>
             <Text style={styles.title}>Vérifier mon email</Text>
-            <Text style={styles.subtitle}>
-                Clique sur le bouton dans le mail reçu ou colle le code ci-dessous.
-            </Text>
+            <Text style={styles.subtitle}>{subtitleText}</Text>
+
             <AlertBanner
                 kind="success"
                 message={success}
@@ -183,25 +160,52 @@ export function VerifyEmailScreen({
                 onAction={loginActionHandler}
             />
             <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
+
             <Field
                 label="Code ou lien de validation"
                 value={token}
                 onChangeText={setToken}
-                placeholder="Colle le lien ou le token du mail"
+                placeholder="Colle le lien ou le code reçu"
                 autoCapitalize="none"
                 returnKeyType="done"
                 onSubmitEditing={handleVerify}
             />
-            <SimpleButton title="Valider mon email" onPress={handleVerify} loading={loading} />
+            <SimpleButton
+                title="Valider mon email"
+                icon="checkmark-circle-outline"
+                onPress={handleVerify}
+                loading={loading}
+            />
 
-            {resendSection}
+            {showResend && (
+                <View style={styles.resendWrap}>
+                    <Field
+                        label="Adresse email"
+                        value={email}
+                        onChangeText={setEmail}
+                        placeholder="alice@42.fr"
+                        autoCapitalize="none"
+                        keyboardType="email-address"
+                        autoComplete="email"
+                        returnKeyType="send"
+                        onSubmitEditing={handleResend}
+                    />
+                    <SimpleButton
+                        title="Renvoyer le mail"
+                        icon="mail-outline"
+                        onPress={handleResend}
+                        loading={loading}
+                        variant="outline"
+                    />
+                </View>
+            )}
 
             <View style={styles.cardFooter}>
-                <Pressable onPress={() => setShowResend(!showResend)}>
+                <Pressable onPress={() => setShowResend(!showResend)} hitSlop={8} accessibilityRole="button">
                     <Text style={styles.inlineLink}>Renvoyer le mail</Text>
                 </Pressable>
                 <Text style={styles.footerText}>·</Text>
-                <Pressable onPress={onBackToLogin}>
+                <Pressable onPress={onBackToLogin} hitSlop={8} accessibilityRole="link">
                     <Text style={styles.inlineLink}>Connexion</Text>
                 </Pressable>
             </View>

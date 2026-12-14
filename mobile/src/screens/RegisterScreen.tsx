@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:02:34 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:06:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -17,6 +17,8 @@ import { formatProviderLabel, type OAuthProvider, startOAuthLogin } from '../api
 import { type StoredTokens } from '../api/storage';
 import { AlertBanner } from '../components/AlertBanner';
 import { Field, type FieldInputRef } from '../components/Field';
+import { OAuthButton } from '../components/OAuthButton';
+import { PasswordStrength } from '../components/PasswordStrength';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
 
@@ -28,11 +30,7 @@ interface RegisterScreenProps
     onBackToLogin: () => void;
 }
 
-const PROVIDERS: Array<{ id: OAuthProvider; label: string }> = [
-    { id: 'google', label: 'Google' },
-    { id: 'facebook', label: 'Facebook' },
-    { id: '42', label: 'Intra 42' },
-];
+const PROVIDERS: OAuthProvider[] = ['google', 'facebook', '42'];
 
 export function RegisterScreen({
     apiUrl,
@@ -114,7 +112,9 @@ export function RegisterScreen({
             <Text style={styles.subtitle}>
                 Rejoins Music Room pour voter et éditer des playlists en direct.
             </Text>
+
             <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
+
             <Field
                 label="Adresse email"
                 value={email}
@@ -122,6 +122,8 @@ export function RegisterScreen({
                 placeholder="alice@42.fr"
                 autoCapitalize="none"
                 keyboardType="email-address"
+                autoComplete="email"
+                textContentType="emailAddress"
                 returnKeyType="next"
                 onSubmitEditing={() => usernameRef.current?.focus()}
             />
@@ -130,8 +132,11 @@ export function RegisterScreen({
                 label="Pseudo"
                 value={username}
                 onChangeText={setUsername}
-                placeholder="alice_music (3-30 caractères)"
+                placeholder="alice_music"
+                helperText="3 à 30 caractères (lettres, chiffres, underscore)."
                 autoCapitalize="none"
+                autoComplete="username"
+                textContentType="username"
                 returnKeyType="next"
                 onSubmitEditing={() => passwordRef.current?.focus()}
             />
@@ -140,13 +145,22 @@ export function RegisterScreen({
                 label="Mot de passe"
                 value={password}
                 onChangeText={setPassword}
-                placeholder="10+ car., Maj, min, chiffre, spécial"
+                placeholder="Choisis un mot de passe solide"
                 autoCapitalize="none"
+                autoComplete="new-password"
+                textContentType="newPassword"
                 secureTextEntry
                 returnKeyType="go"
                 onSubmitEditing={handleRegister}
             />
-            <SimpleButton title="Créer mon compte" onPress={handleRegister} loading={loading} />
+            <PasswordStrength password={password} />
+
+            <SimpleButton
+                title="Créer mon compte"
+                icon="person-add-outline"
+                onPress={handleRegister}
+                loading={loading}
+            />
 
             <View style={styles.dividerRow}>
                 <View style={styles.dividerLine} />
@@ -155,21 +169,19 @@ export function RegisterScreen({
             </View>
 
             <View style={styles.socialRow}>
-                {PROVIDERS.map((item) => (
-                    <Pressable
-                        key={item.id}
-                        style={styles.socialButton}
-                        onPress={() => handleOAuth(item.id)}
+                {PROVIDERS.map((provider) => (
+                    <OAuthButton
+                        key={provider}
+                        provider={provider}
+                        onPress={() => handleOAuth(provider)}
                         disabled={loading}
-                    >
-                        <Text style={styles.socialLabel}>{item.label}</Text>
-                    </Pressable>
+                    />
                 ))}
             </View>
 
             <View style={styles.cardFooter}>
                 <Text style={styles.footerText}>Déjà inscrit ?</Text>
-                <Pressable onPress={onBackToLogin}>
+                <Pressable onPress={onBackToLogin} hitSlop={8} accessibilityRole="link">
                     <Text style={styles.inlineLink}>Se connecter</Text>
                 </Pressable>
             </View>

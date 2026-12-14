@@ -6,14 +6,17 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/07 06:35:25 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/14 04:45:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:06:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
+import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import {
+    ActivityIndicator,
     BackHandler,
+    KeyboardAvoidingView,
     Platform,
     Pressable,
     ScrollView,
@@ -21,6 +24,7 @@ import {
     useWindowDimensions,
     View,
 } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
     apiRequest,
     authRequest,
@@ -29,7 +33,7 @@ import {
     isHttpUrl,
     type TokenPair,
 } from './src/api/client';
-import { UUID_RE } from './src/api/friends';
+import { type FriendRequestItem, type PublicProfile, UUID_RE } from './src/api/friends';
 import {
     formatProviderLabel,
     handleWebOAuthCallback,
@@ -49,8 +53,12 @@ import {
     type StoredTokens,
     subscribeWebTokenSync,
 } from './src/api/storage';
+import { ConfirmProvider, useConfirm } from './src/components/ConfirmModal';
+import { MangaBackdrop } from './src/components/MangaBackdrop';
 import { SimpleButton } from './src/components/SimpleButton';
-import { FriendsScreen } from './src/screens/FriendsScreen';
+import { ToastProvider, useToast } from './src/components/ToastProvider';
+import { UserAvatar } from './src/components/UserAvatar';
+import { FriendsScreen, type FriendsSubTab } from './src/screens/FriendsScreen';
 import { HomeScreen, WipSection } from './src/screens/HomeScreen';
 import { LinkAccountScreen } from './src/screens/LinkAccountScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
@@ -59,7 +67,7 @@ import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen';
 import { UserProfileScreen } from './src/screens/UserProfileScreen';
 import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
-import { styles } from './src/styles/styles';
+import { COLORS, styles } from './src/styles/styles';
 
 export type Screen =
     | 'home'
@@ -73,6 +81,13 @@ export type Screen =
     | 'reset'
     | 'profile'
     | 'linkAccount';
+
+interface CurrentUserBadge
+{
+    username: string;
+    displayName: string | null;
+    avatarUrl: string | null;
+}
 
 const SCREEN_PATHS: Record<Screen, string> = {
     home: '/',
@@ -88,12 +103,31 @@ const SCREEN_PATHS: Record<Screen, string> = {
     linkAccount: '/profile/link',
 };
 
-const APP_TABS: Array<{ id: Screen; label: string; icon: string }> = [
-    { id: 'home', label: 'Accueil', icon: '♪' },
-    { id: 'rooms', label: 'Salles', icon: '★' },
-    { id: 'playlists', label: 'Playlists', icon: '≡' },
-    { id: 'friends', label: 'Amis', icon: '☺' },
-    { id: 'profile', label: 'Profil', icon: '●' },
+const SCREEN_TITLES: Record<Screen, string> = {
+    home: 'Music Room',
+    rooms: 'Salles & Votes · Music Room',
+    playlists: 'Playlists · Music Room',
+    friends: 'Amis · Music Room',
+    userProfile: 'Profil utilisateur · Music Room',
+    login: 'Connexion · Music Room',
+    register: 'Inscription · Music Room',
+    verify: 'Vérifier email · Music Room',
+    reset: 'Mot de passe · Music Room',
+    profile: 'Mon profil · Music Room',
+    linkAccount: 'Lier un compte · Music Room',
+};
+
+const APP_TABS: Array<{
+    id: Screen;
+    label: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    activeIcon: keyof typeof Ionicons.glyphMap;
+}> = [
+    { id: 'home', label: 'Accueil', icon: 'home-outline', activeIcon: 'home' },
+    { id: 'rooms', label: 'Salles', icon: 'radio-outline', activeIcon: 'radio' },
+    { id: 'playlists', label: 'Playlists', icon: 'musical-notes-outline', activeIcon: 'musical-notes' },
+    { id: 'friends', label: 'Amis', icon: 'people-outline', activeIcon: 'people' },
+    { id: 'profile', label: 'Profil', icon: 'person-outline', activeIcon: 'person' },
 ];
 
 function parseUserProfilePath(pathname: string): string | null
@@ -179,6 +213,7 @@ function syncWebUrl(next: Screen, replace = false, viewedUserId: string | null =
 {
     if (Platform.OS !== 'web')
         return;
+    document.title = SCREEN_TITLES[next];
     let target = SCREEN_PATHS[next];
     if (next === 'userProfile' && viewedUserId && UUID_RE.test(viewedUserId))
         target = `/users/${encodeURIComponent(viewedUserId)}`;
@@ -192,10 +227,13 @@ function syncWebUrl(next: Screen, replace = false, viewedUserId: string | null =
     window.history.pushState({}, '', target);
 }
 
-export default function App()
+function AppShell()
 {
+    const { showToast } = useToast();
+    const { confirm } = useConfirm();
+    const insets = useSafeAreaInsets();
     const { width } = useWindowDimensions();
-    const isCompact = Platform.OS !== 'web' || width < 640;
+    const isCompact = Platform.OS !== 'web' || width < 720;
 
     const [screen, setScreen] = useState<Screen>('home');
     const screenRef = useRef<Screen>('home');
@@ -208,6 +246,11 @@ export default function App()
     const tokensRef = useRef<StoredTokens | null>(null);
     tokensRef.current = tokens;
     const sessionEpochRef = useRef(0);
+    const [currentUser, setCurrentUser] = useState<CurrentUserBadge | null>(null);
+    const [friendsCount, setFriendsCount] = useState(0);
+    const [incomingCount, setIncomingCount] = useState(0);
+    const [friendsTabMemory, setFriendsTabMemory] = useState<FriendsSubTab>('friends');
+    const [friendsQueryMemory, setFriendsQueryMemory] = useState('');
     const [flashNotice, setFlashNotice] = useState('');
     const [flashError, setFlashError] = useState('');
     const [linkIssue, setLinkIssue] = useState<OAuthLinkIssue | null>(null);
@@ -228,7 +271,6 @@ export default function App()
 
     async function handleTokensRefreshed(next: TokenPair)
     {
-        // Empêche un refresh en vol de ressusciter une session juste après Déconnexion
         if (!tokensRef.current)
             return;
         const epoch = sessionEpochRef.current;
@@ -237,6 +279,33 @@ export default function App()
             return;
         tokensRef.current = next;
         setTokens(next);
+    }
+
+    async function refreshShellBadges(activeUrl: string, activeTokens: StoredTokens): Promise<void>
+    {
+        const epoch = sessionEpochRef.current;
+        try
+        {
+            const [me, friends, incoming] = await Promise.all([
+                authRequest<CurrentUserBadge>(activeUrl, '/users/me', activeTokens, handleTokensRefreshed),
+                authRequest<PublicProfile[]>(activeUrl, '/friends', activeTokens, handleTokensRefreshed),
+                authRequest<FriendRequestItem[]>(
+                    activeUrl,
+                    '/friends/requests/incoming',
+                    activeTokens,
+                    handleTokensRefreshed,
+                ),
+            ]);
+            if (sessionEpochRef.current !== epoch)
+                return;
+            setCurrentUser(me);
+            setFriendsCount(friends.length);
+            setIncomingCount(incoming.length);
+        }
+        catch
+        {
+            // Silencieux : les écrans dédiés gèrent leur propre état d'erreur / 401
+        }
     }
 
     function navigate(next: Screen, replace = false, nextUserId: string | null = null)
@@ -278,7 +347,8 @@ export default function App()
     {
         applyLinkIssue(null);
         setFlashError('');
-        setFlashNotice(`Compte ${formatProviderLabel(provider)} lié avec succès !`);
+        const msg = `Compte ${formatProviderLabel(provider)} lié avec succès !`;
+        showToast(msg, 'success');
         navigate('profile', true);
     }
 
@@ -294,9 +364,17 @@ export default function App()
     function handleBackFromUserProfile(notice?: string)
     {
         setFlashError('');
-        setFlashNotice(notice ?? '');
+        if (notice)
+            showToast(notice, 'success');
+        setFlashNotice('');
         navigate('friends');
     }
+
+    useEffect(() =>
+    {
+        if (tokens && !booting)
+            void refreshShellBadges(apiUrl, tokens);
+    }, [tokens !== null, apiUrl, booting]);
 
     // Synchro multi-onglets Web : partage les rotations de refreshToken et déconnexions
     useEffect(() =>
@@ -313,6 +391,9 @@ export default function App()
             clearInFlightRefresh();
             tokensRef.current = null;
             setTokens(null);
+            setCurrentUser(null);
+            setFriendsCount(0);
+            setIncomingCount(0);
             setPendingEmail('');
             applyLinkIssue(null);
             if (isProtectedScreen(screenRef.current))
@@ -320,7 +401,7 @@ export default function App()
         });
     }, []);
 
-    // Bouton Retour matériel sur Android : évite de quitter brutalement l'application
+    // Bouton Retour matériel Android
     useEffect(() =>
     {
         if (Platform.OS !== 'android')
@@ -395,6 +476,7 @@ export default function App()
                     return;
                 }
             }
+            document.title = SCREEN_TITLES[requested];
             setViewedUserId(parseUserProfilePath(window.location.pathname));
             screenRef.current = requested;
             setScreen(requested);
@@ -419,7 +501,6 @@ export default function App()
                     setTokens(savedTokens);
                 }
 
-                // Liens directs depuis un email (/verify-email?token=... ou /reset-password?token=...)
                 if (Platform.OS === 'web')
                 {
                     const initialScreen = pathToScreen(window.location.pathname);
@@ -470,13 +551,14 @@ export default function App()
                     await saveTokens(outcome.tokens);
                     tokensRef.current = outcome.tokens;
                     setTokens(outcome.tokens);
+                    showToast('Connexion réussie !', 'success');
                     navigate('home', true);
                     return;
                 }
                 if (outcome?.linkedProvider)
                 {
                     applyLinkIssue(null);
-                    setFlashNotice(`Compte ${formatProviderLabel(outcome.linkedProvider)} lié avec succès !`);
+                    showToast(`Compte ${formatProviderLabel(outcome.linkedProvider)} lié avec succès !`, 'success');
                     navigate('profile', true);
                     return;
                 }
@@ -543,13 +625,15 @@ export default function App()
         }
         if (nextUrl === apiUrl)
             return;
-        // Changement de serveur : purge les tokens locaux pour ne jamais fuiter vers un autre hôte
         sessionEpochRef.current += 1;
         clearInFlightRefresh();
         await clearTokens();
         await clearOAuthPendingState();
         tokensRef.current = null;
         setTokens(null);
+        setCurrentUser(null);
+        setFriendsCount(0);
+        setIncomingCount(0);
         setPendingEmail('');
         applyLinkIssue(null);
         await saveApiUrl(nextUrl);
@@ -584,6 +668,9 @@ export default function App()
         await clearOAuthPendingState();
         tokensRef.current = null;
         setTokens(null);
+        setCurrentUser(null);
+        setFriendsCount(0);
+        setIncomingCount(0);
         applyLinkIssue(null);
     }
 
@@ -602,6 +689,7 @@ export default function App()
         await saveTokens(nextTokens);
         tokensRef.current = nextTokens;
         setTokens(nextTokens);
+        showToast('Bon retour sur Music Room !', 'success');
         goTo('home');
     }
 
@@ -613,6 +701,9 @@ export default function App()
         await clearOAuthPendingState();
         tokensRef.current = null;
         setTokens(null);
+        setCurrentUser(null);
+        setFriendsCount(0);
+        setIncomingCount(0);
         setPendingEmail('');
         setPendingToken('');
         applyLinkIssue(null);
@@ -626,7 +717,7 @@ export default function App()
         await clearLocalSession('Ta session a expiré. Reconnecte-toi.');
     }
 
-    async function handleLogout()
+    async function performLogout()
     {
         if (loggingOut)
             return;
@@ -650,11 +741,25 @@ export default function App()
                 }
             }
             await clearLocalSession('');
+            showToast('Tu as été déconnecté.', 'info');
         }
         finally
         {
             setLoggingOut(false);
         }
+    }
+
+    async function handleConfirmLogout()
+    {
+        const ok = await confirm({
+            title: 'Te déconnecter ?',
+            message: 'Tu pourras te reconnecter à tout moment avec ton compte.',
+            confirmLabel: 'Déconnexion',
+            destructive: true,
+        });
+        if (!ok)
+            return;
+        await performLogout();
     }
 
     async function handleLogoutAll()
@@ -679,6 +784,7 @@ export default function App()
                 }
             }
             await clearLocalSession('');
+            showToast('Toutes tes sessions ont été déconnectées.', 'info');
         }
         finally
         {
@@ -691,35 +797,110 @@ export default function App()
         if (tokens)
         {
             if (isCompact)
+                return null;
+            const desktopTabs = APP_TABS.filter((tab) => tab.id !== 'profile');
+            const profileActive = screen === 'profile' || screen === 'linkAccount';
+            let chipBg = COLORS.surfaceSubtle;
+            let chipBorder = COLORS.border;
+            let chipText = COLORS.text;
+            let fallbackIcon: keyof typeof Ionicons.glyphMap = 'person-outline';
+            let chipLabel = 'Profil';
+            if (currentUser)
+                chipLabel = `@${currentUser.username}`;
+            if (profileActive)
             {
-                return (
-                    <SimpleButton
-                        title="Déconnexion"
-                        onPress={handleLogout}
-                        disabled={loggingOut}
-                        variant="outline"
-                        compact
-                    />
-                );
+                chipBg = COLORS.accentSoft;
+                chipBorder = COLORS.accent;
+                chipText = COLORS.accent;
+                fallbackIcon = 'person';
             }
             return (
                 <View style={styles.navActions}>
-                    {APP_TABS.map((tab) =>
+                    {desktopTabs.map((tab) =>
                     {
                         const active = screen === tab.id
-                            || (tab.id === 'profile' && screen === 'linkAccount')
                             || (tab.id === 'friends' && screen === 'userProfile');
+                        let pillBg = 'transparent';
+                        let pillText = COLORS.textSecondary;
+                        let iconName = tab.icon;
+                        if (active)
+                        {
+                            pillBg = COLORS.accentSoft;
+                            pillText = COLORS.accent;
+                            iconName = tab.activeIcon;
+                        }
                         return (
-                            <Pressable key={tab.id} onPress={() => goTo(tab.id)}>
-                                <Text style={[styles.navLink, active && styles.navLinkActive]}>
+                            <Pressable
+                                key={tab.id}
+                                onPress={() => goTo(tab.id)}
+                                accessibilityRole="tab"
+                                accessibilityState={{ selected: active }}
+                                style={({ pressed }) =>
+                                {
+                                    let opacity = 1;
+                                    if (pressed)
+                                        opacity = 0.78;
+                                    return [
+                                        styles.navPill,
+                                        { backgroundColor: pillBg, opacity },
+                                    ];
+                                }}
+                            >
+                                <Ionicons name={iconName} size={16} color={pillText} />
+                                <Text style={[styles.navPillText, { color: pillText }]}>
                                     {tab.label}
                                 </Text>
+                                {tab.id === 'friends' && incomingCount > 0 && (
+                                    <View style={styles.navBadge}>
+                                        <Text style={styles.navBadgeText}>{incomingCount}</Text>
+                                    </View>
+                                )}
                             </Pressable>
                         );
                     })}
+
+                    <View style={styles.navDivider} />
+
+                    <Pressable
+                        onPress={() => goTo('profile')}
+                        accessibilityRole="tab"
+                        accessibilityLabel="Mon profil"
+                        accessibilityState={{ selected: profileActive }}
+                        style={({ pressed }) =>
+                        {
+                            let opacity = 1;
+                            if (pressed)
+                                opacity = 0.78;
+                            return [
+                                styles.userChip,
+                                {
+                                    backgroundColor: chipBg,
+                                    borderColor: chipBorder,
+                                    opacity,
+                                },
+                            ];
+                        }}
+                    >
+                        {currentUser && (
+                            <UserAvatar
+                                username={currentUser.username}
+                                displayName={currentUser.displayName}
+                                avatarUrl={currentUser.avatarUrl}
+                                size="xs"
+                            />
+                        )}
+                        {!currentUser && (
+                            <Ionicons name={fallbackIcon} size={16} color={chipText} />
+                        )}
+                        <Text style={[styles.userChipText, { color: chipText }]} numberOfLines={1}>
+                            {chipLabel}
+                        </Text>
+                    </Pressable>
+
                     <SimpleButton
-                        title="Déconnexion"
-                        onPress={handleLogout}
+                        title="Quitter"
+                        icon="log-out-outline"
+                        onPress={handleConfirmLogout}
                         disabled={loggingOut}
                         variant="outline"
                         compact
@@ -730,11 +911,12 @@ export default function App()
 
         return (
             <View style={styles.navActions}>
-                <Pressable onPress={() => goTo('login')}>
-                    <Text style={[styles.navLink, screen === 'login' && styles.navLinkActive]}>
-                        Connexion
-                    </Text>
-                </Pressable>
+                <SimpleButton
+                    title="Connexion"
+                    onPress={() => goTo('login')}
+                    variant="ghost"
+                    compact
+                />
                 <SimpleButton title="S'inscrire" onPress={() => goTo('register')} compact />
             </View>
         );
@@ -745,17 +927,44 @@ export default function App()
         if (!tokens || !isCompact)
             return null;
 
+        let bottomPad = 10;
+        if (insets.bottom > bottomPad)
+            bottomPad = insets.bottom;
+
         return (
-            <View style={styles.tabBar}>
+            <View style={[styles.tabBar, { paddingBottom: bottomPad }]}>
                 {APP_TABS.map((tab) =>
                 {
                     const active = screen === tab.id
                         || (tab.id === 'profile' && screen === 'linkAccount')
                         || (tab.id === 'friends' && screen === 'userProfile');
+                    let color = COLORS.textMuted;
+                    let iconName = tab.icon;
+                    let bg = 'transparent';
+                    if (active)
+                    {
+                        color = COLORS.accent;
+                        iconName = tab.activeIcon;
+                        bg = COLORS.accentSoft;
+                    }
                     return (
-                        <Pressable key={tab.id} style={styles.tabItem} onPress={() => goTo(tab.id)}>
-                            <Text style={[styles.tabIcon, active && styles.tabActive]}>{tab.icon}</Text>
-                            <Text style={[styles.tabLabel, active && styles.tabActive]}>{tab.label}</Text>
+                        <Pressable
+                            key={tab.id}
+                            style={[styles.tabItem, { backgroundColor: bg }]}
+                            onPress={() => goTo(tab.id)}
+                            accessibilityRole="tab"
+                            accessibilityLabel={tab.label}
+                            accessibilityState={{ selected: active }}
+                        >
+                            <Ionicons name={iconName} size={22} color={color} />
+                            <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
+                                {tab.label}
+                            </Text>
+                            {tab.id === 'friends' && incomingCount > 0 && (
+                                <View style={styles.tabBadge}>
+                                    <Text style={styles.tabBadgeText}>{incomingCount}</Text>
+                                </View>
+                            )}
                         </Pressable>
                     );
                 })}
@@ -769,7 +978,8 @@ export default function App()
         {
             return (
                 <View style={styles.centerLoading}>
-                    <Text style={styles.footerText}>Chargement...</Text>
+                    <ActivityIndicator size="large" color={COLORS.accent} />
+                    <Text style={styles.footerText}>Chargement de Music Room...</Text>
                 </View>
             );
         }
@@ -785,6 +995,9 @@ export default function App()
                 >
                     <HomeScreen
                         isAuthenticated={tokens !== null}
+                        currentUser={currentUser}
+                        friendsCount={friendsCount}
+                        incomingCount={incomingCount}
                         onGoLogin={() => goTo('login')}
                         onGoRegister={() => goTo('register')}
                         onGoProfile={() => goTo('profile')}
@@ -804,8 +1017,10 @@ export default function App()
                     keyboardShouldPersistTaps="handled"
                 >
                     <WipSection
-                        title="Salles & Votes"
-                        description="Ici tu pourras rejoindre des événements musicaux publics ou privés et voter en temps réel pour le prochain morceau."
+                        icon="radio-outline"
+                        badge="Prochaine étape · Temps réel"
+                        title="Salles & Votes en direct"
+                        description="Rejoins bientôt des événements musicaux publics ou privés, ajoute tes morceaux et vote en live pour faire monter le prochain son."
                         onGoHome={() => goTo('home')}
                     />
                 </ScrollView>
@@ -822,8 +1037,10 @@ export default function App()
                     keyboardShouldPersistTaps="handled"
                 >
                     <WipSection
+                        icon="musical-notes-outline"
+                        badge="Prochaine étape · Collaboratif"
                         title="Playlists collaboratives"
-                        description="Ici tu pourras créer et éditer des playlists à plusieurs en direct avec gestion des permissions."
+                        description="Crée et co-édite bientôt des playlists à plusieurs en temps réel avec gestion fine des droits et synchronisation instantanée."
                         onGoHome={() => goTo('home')}
                     />
                 </ScrollView>
@@ -833,44 +1050,39 @@ export default function App()
         if (screen === 'friends' && tokens)
         {
             return (
-                <ScrollView
-                    key="friends"
-                    style={styles.pageScroll}
-                    contentContainerStyle={styles.pageScrollContent}
-                    keyboardShouldPersistTaps="handled"
-                >
-                    <FriendsScreen
-                        apiUrl={apiUrl}
-                        tokens={tokens}
-                        initialNotice={flashNotice}
-                        onTokensRefreshed={handleTokensRefreshed}
-                        onSessionExpired={handleSessionExpired}
-                        onViewUser={handleViewUser}
-                    />
-                </ScrollView>
+                <FriendsScreen
+                    apiUrl={apiUrl}
+                    tokens={tokens}
+                    initialNotice={flashNotice}
+                    activeTab={friendsTabMemory}
+                    searchQuery={friendsQueryMemory}
+                    onChangeTab={setFriendsTabMemory}
+                    onChangeSearchQuery={setFriendsQueryMemory}
+                    onCountsChange={(friendsLen, incomingLen) =>
+                    {
+                        setFriendsCount(friendsLen);
+                        setIncomingCount(incomingLen);
+                    }}
+                    onTokensRefreshed={handleTokensRefreshed}
+                    onSessionExpired={handleSessionExpired}
+                    onViewUser={handleViewUser}
+                />
             );
         }
 
         if (screen === 'userProfile' && tokens && viewedUserId)
         {
             return (
-                <ScrollView
-                    key={`user-${viewedUserId}`}
-                    style={styles.pageScroll}
-                    contentContainerStyle={styles.pageScrollContent}
-                    keyboardShouldPersistTaps="handled"
-                >
-                    <UserProfileScreen
-                        key={viewedUserId}
-                        apiUrl={apiUrl}
-                        userId={viewedUserId}
-                        tokens={tokens}
-                        onTokensRefreshed={handleTokensRefreshed}
-                        onSessionExpired={handleSessionExpired}
-                        onBack={handleBackFromUserProfile}
-                        onGoMyProfile={() => goTo('profile')}
-                    />
-                </ScrollView>
+                <UserProfileScreen
+                    key={viewedUserId}
+                    apiUrl={apiUrl}
+                    userId={viewedUserId}
+                    tokens={tokens}
+                    onTokensRefreshed={handleTokensRefreshed}
+                    onSessionExpired={handleSessionExpired}
+                    onBack={handleBackFromUserProfile}
+                    onGoMyProfile={() => goTo('profile')}
+                />
             );
         }
 
@@ -890,35 +1102,29 @@ export default function App()
                         onTokensRefreshed={handleTokensRefreshed}
                         onSessionExpired={handleSessionExpired}
                         onLinkedSuccess={handleLinkedFromIssueScreen}
-                        onSwitchAccount={handleLogout}
+                        onSwitchAccount={performLogout}
                         onBackToProfile={() => goTo('profile')}
                     />
                 </ScrollView>
             );
         }
 
-        // Empêche tout fallthrough vers LoginScreen lorsqu'une session est active
         if (tokens && screen !== 'reset' && screen !== 'verify')
         {
             return (
-                <ScrollView
-                    key="profile"
-                    style={styles.pageScroll}
-                    contentContainerStyle={styles.pageScrollContent}
-                    keyboardShouldPersistTaps="handled"
-                >
-                    <ProfileScreen
-                        apiUrl={apiUrl}
-                        tokens={tokens}
-                        initialNotice={flashNotice}
-                        initialError={flashError}
-                        onTokensRefreshed={handleTokensRefreshed}
-                        onLogoutAll={handleLogoutAll}
-                        onSessionExpired={handleSessionExpired}
-                        onGoReset={handleOpenReset}
-                        onLinkIssue={handleLinkIssue}
-                    />
-                </ScrollView>
+                <ProfileScreen
+                    apiUrl={apiUrl}
+                    tokens={tokens}
+                    initialNotice={flashNotice}
+                    initialError={flashError}
+                    onProfileUpdated={(updated) => setCurrentUser(updated)}
+                    onTokensRefreshed={handleTokensRefreshed}
+                    onLogout={handleConfirmLogout}
+                    onLogoutAll={handleLogoutAll}
+                    onSessionExpired={handleSessionExpired}
+                    onGoReset={handleOpenReset}
+                    onLinkIssue={handleLinkIssue}
+                />
             );
         }
 
@@ -982,22 +1188,50 @@ export default function App()
         );
     }
 
+    let kbBehavior: 'padding' | undefined;
+    if (Platform.OS === 'ios')
+        kbBehavior = 'padding';
+
     return (
-        <View style={styles.shell}>
-            <View style={styles.navbar}>
-                <View style={styles.navbarInner}>
-                    <Pressable style={styles.brand} onPress={() => goTo('home')}>
-                        <View style={styles.brandBadge}>
-                            <Text style={styles.brandIcon}>♪</Text>
-                        </View>
-                        <Text style={styles.brandName}>Music Room</Text>
-                    </Pressable>
-                    {renderNavbarActions()}
+        <MangaBackdrop>
+            <View style={styles.shell}>
+                <View style={[styles.navbar, { paddingTop: insets.top }]}>
+                    <View style={styles.navbarInner}>
+                        <Pressable
+                            style={styles.brand}
+                            onPress={() => goTo('home')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Accueil Music Room"
+                        >
+                            <View style={styles.brandBadge}>
+                                <Ionicons name="musical-notes" size={18} color="#FFFFFF" />
+                            </View>
+                            <Text style={styles.brandName}>Music Room</Text>
+                        </Pressable>
+                        {renderNavbarActions()}
+                    </View>
                 </View>
+
+                <KeyboardAvoidingView style={styles.shell} behavior={kbBehavior}>
+                    {renderBody()}
+                </KeyboardAvoidingView>
+
+                {renderBottomTabs()}
+                <StatusBar style="light" />
             </View>
-            {renderBody()}
-            {renderBottomTabs()}
-            <StatusBar style="dark" />
-        </View>
+        </MangaBackdrop>
+    );
+}
+
+export default function App()
+{
+    return (
+        <SafeAreaProvider>
+            <ToastProvider>
+                <ConfirmProvider>
+                    <AppShell />
+                </ConfirmProvider>
+            </ToastProvider>
+        </SafeAreaProvider>
     );
 }

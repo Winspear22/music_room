@@ -6,7 +6,7 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 03:39:40 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/08 04:12:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:06:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -15,6 +15,7 @@ import { Pressable, Text, View } from 'react-native';
 import { apiRequest, extractQueryToken } from '../api/client';
 import { AlertBanner } from '../components/AlertBanner';
 import { Field, type FieldInputRef } from '../components/Field';
+import { PasswordStrength } from '../components/PasswordStrength';
 import { SimpleButton } from '../components/SimpleButton';
 import { styles } from '../styles/styles';
 
@@ -157,6 +158,7 @@ export function ResetPasswordScreen({
                 <Text style={styles.subtitle}>
                     Choisis un nouveau mot de passe avec le lien ou le code reçu par email.
                 </Text>
+
                 <AlertBanner
                     kind="success"
                     message={success}
@@ -165,6 +167,7 @@ export function ResetPasswordScreen({
                     onAction={doneAction}
                 />
                 <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
+
                 <Field
                     label="Code ou lien reçu par mail"
                     value={token}
@@ -179,19 +182,29 @@ export function ResetPasswordScreen({
                     label="Nouveau mot de passe"
                     value={newPassword}
                     onChangeText={setNewPassword}
-                    placeholder="10+ car., Maj, min, chiffre, spécial"
+                    placeholder="Choisis un mot de passe solide"
                     autoCapitalize="none"
+                    autoComplete="new-password"
+                    textContentType="newPassword"
                     secureTextEntry
                     returnKeyType="done"
                     onSubmitEditing={handleReset}
                 />
-                <SimpleButton title="Changer le mot de passe" onPress={handleReset} loading={loading} />
+                <PasswordStrength password={newPassword} />
+
+                <SimpleButton
+                    title="Changer le mot de passe"
+                    icon="key-outline"
+                    onPress={handleReset}
+                    loading={loading}
+                />
+
                 <View style={styles.cardFooter}>
-                    <Pressable onPress={() => setStep('request')}>
+                    <Pressable onPress={() => setStep('request')} hitSlop={8} accessibilityRole="button">
                         <Text style={styles.inlineLink}>Renvoyer un mail</Text>
                     </Pressable>
                     <Text style={styles.footerText}>·</Text>
-                    <Pressable onPress={onBack}>
+                    <Pressable onPress={onBack} hitSlop={8} accessibilityRole="button">
                         <Text style={styles.inlineLink}>Retour</Text>
                     </Pressable>
                 </View>
@@ -205,8 +218,10 @@ export function ResetPasswordScreen({
             <Text style={styles.subtitle}>
                 Entre ton email pour recevoir un lien de réinitialisation (valable 15 min).
             </Text>
+
             <AlertBanner kind="success" message={success} onDismiss={() => setSuccess('')} />
             <AlertBanner kind="error" message={error} onDismiss={() => setError('')} />
+
             <Field
                 label="Adresse email"
                 value={email}
@@ -214,16 +229,24 @@ export function ResetPasswordScreen({
                 placeholder="alice@42.fr"
                 autoCapitalize="none"
                 keyboardType="email-address"
+                autoComplete="email"
+                textContentType="emailAddress"
                 returnKeyType="send"
                 onSubmitEditing={handleForgot}
             />
-            <SimpleButton title="Envoyer le lien" onPress={handleForgot} loading={loading} />
+            <SimpleButton
+                title="Envoyer le lien"
+                icon="mail-outline"
+                onPress={handleForgot}
+                loading={loading}
+            />
+
             <View style={styles.cardFooter}>
-                <Pressable onPress={() => setStep('confirm')}>
+                <Pressable onPress={() => setStep('confirm')} hitSlop={8} accessibilityRole="button">
                     <Text style={styles.inlineLink}>J'ai déjà un code</Text>
                 </Pressable>
                 <Text style={styles.footerText}>·</Text>
-                <Pressable onPress={onBack}>
+                <Pressable onPress={onBack} hitSlop={8} accessibilityRole="button">
                     <Text style={styles.inlineLink}>Retour</Text>
                 </Pressable>
             </View>

@@ -6,14 +6,14 @@
 /*   By: adnen <adnen@student.42.fr>                +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/12/08 07:05:00 by adnen             #+#    #+#             */
-/*   Updated: 2026/12/14 04:55:00 by adnen            ###   ########.fr       */
+/*   Updated: 2026/12/14 05:10:00 by adnen            ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
+import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Text, View, type ViewStyle } from 'react-native';
 import { authRequest, type TokenPair } from '../api/client';
-import { confirmAction } from '../api/confirm';
 import {
     buildLinkIssueFromError,
     formatProviderLabel,
@@ -24,9 +24,11 @@ import {
     startOAuthLink,
 } from '../api/oauth';
 import { AlertBanner } from '../components/AlertBanner';
+import { useConfirm } from '../components/ConfirmModal';
+import { ProviderLogo } from '../components/OAuthButton';
 import { SimpleButton } from '../components/SimpleButton';
 import { UserAvatar } from '../components/UserAvatar';
-import { styles } from '../styles/styles';
+import { COLORS, styles } from '../styles/styles';
 
 interface ActiveAccountSummary
 {
@@ -76,6 +78,7 @@ export function LinkAccountScreen({
     onBackToProfile,
 }: LinkAccountScreenProps)
 {
+    const { confirm } = useConfirm();
     const tokensRef = useRef<TokenPair>(tokens);
     tokensRef.current = tokens;
     const mountedRef = useRef(true);
@@ -85,7 +88,7 @@ export function LinkAccountScreen({
     const [issue, setIssue] = useState<OAuthLinkIssue>(initialIssue);
     const [loadError, setLoadError] = useState('');
     const [loading, setLoading] = useState(true);
-    const [busy, setBusy] = useState(false);
+    const [busyProvider, setBusyProvider] = useState<string | null>(null);
 
     useEffect(() =>
     {
@@ -150,9 +153,9 @@ export function LinkAccountScreen({
 
     async function handleRetryLink(provider: OAuthProvider)
     {
-        if (busy)
+        if (busyProvider !== null)
             return;
-        setBusy(true);
+        setBusyProvider(provider);
         try
         {
             const result = await startOAuthLink(apiUrl, provider, tokensRef.current, syncTokens);
@@ -183,21 +186,23 @@ export function LinkAccountScreen({
         finally
         {
             if (mountedRef.current)
-                setBusy(false);
+                setBusyProvider(null);
         }
     }
 
     async function handleConfirmSwitch()
     {
-        if (busy)
+        if (busyProvider !== null)
             return;
-        const confirmed = await confirmAction(
-            'Changer de compte Music Room ?',
-            'Tu vas être déconnecté de ta session actuelle pour pouvoir te connecter à l\'autre compte.',
-        );
+        const confirmed = await confirm({
+            title: 'Changer de compte Music Room ?',
+            message: 'Tu vas être déconnecté de ta session actuelle pour pouvoir te connecter à l\'autre compte.',
+            confirmLabel: 'Me déconnecter',
+            destructive: true,
+        });
         if (!confirmed)
             return;
-        setBusy(true);
+        setBusyProvider('switch');
         try
         {
             await onSwitchAccount();
@@ -205,7 +210,7 @@ export function LinkAccountScreen({
         finally
         {
             if (mountedRef.current)
-                setBusy(false);
+                setBusyProvider(null);
         }
     }
 
@@ -218,7 +223,7 @@ export function LinkAccountScreen({
     {
         identityMeta = `@${account.username}`;
         if (account.email)
-            identityMeta = `${identityMeta} • ${account.email}`;
+            identityMeta = `${identityMeta} · ${account.email}`;
     }
 
     let showSwitchCard = false;
@@ -226,12 +231,13 @@ export function LinkAccountScreen({
         showSwitchCard = true;
 
     return (
-        <View style={styles.linkPageStack}>
+        <View style={styles.settingsWrap}>
             <View style={styles.backRow}>
                 <SimpleButton
-                    title="← Retour à mon profil"
+                    title="Retour à mon profil"
+                    icon="arrow-back"
                     onPress={onBackToProfile}
-                    disabled={busy}
+                    disabled={busyProvider !== null}
                     variant="outline"
                     compact
                 />
@@ -246,72 +252,89 @@ export function LinkAccountScreen({
                 </View>
 
                 {loading && (
-                    <View style={styles.sessionIdentityRow}>
-                        <ActivityIndicator size="small" color="#166534" />
-                        <Text style={styles.sessionSub}>Chargement de ton compte actif...</Text>
+                    <View style={styles.profileHeader}>
+                        <ActivityIndicator size="small" color={COLORS.success} />
+                        <Text style={[styles.listRowSub, { color: COLORS.textSecondary }]}>
+                            Chargement de ton compte actif...
+                        </Text>
                     </View>
                 )}
 
                 {!loading && loadError !== '' && (
-                    <View>
-                        <AlertBanner
-                            kind="error"
-                            message={loadError}
-                            onDismiss={() => setLoadError('')}
-                            actionLabel="Réessayer"
-                            onAction={() => void loadCurrentAccount()}
-                        />
-                    </View>
+                    <AlertBanner
+                        kind="error"
+                        message={loadError}
+                        onDismiss={() => setLoadError('')}
+                        actionLabel="Réessayer"
+                        onAction={() => void loadCurrentAccount()}
+                    />
                 )}
 
                 {!loading && account && (
-                    <View style={styles.sessionIdentityRow}>
+                    <View style={styles.profileHeader}>
                         <UserAvatar
                             username={account.username}
                             displayName={account.displayName}
                             avatarUrl={account.avatarUrl}
                             size="sm"
                         />
-                        <View style={styles.sessionIdentityText}>
-                            <Text style={styles.listRowTitle}>{headingName}</Text>
-                            <Text style={styles.listRowSub}>{identityMeta}</Text>
+                        <View style={styles.profileMeta}>
+                            <Text style={styles.listRowTitle} numberOfLines={1}>
+                                {headingName}
+                            </Text>
+                            <Text style={styles.listRowSub} numberOfLines={1}>
+                                {identityMeta}
+                            </Text>
                         </View>
                     </View>
                 )}
 
                 {!loading && account && (
-                    <View style={styles.sessionBadgesRow}>
+                    <View style={styles.chipList}>
                         {linkedProviders.map((provider) => (
-                            <View key={provider} style={styles.badgeLinked}>
-                                <Text style={styles.badgeLinkedText}>
-                                    ✓ {formatProviderLabel(provider)}
+                            <View
+                                key={provider}
+                                style={[
+                                    styles.badgePill,
+                                    { backgroundColor: COLORS.successBg, borderColor: COLORS.successBorder },
+                                ]}
+                            >
+                                <ProviderLogo provider={provider} size={13} />
+                                <Text style={[styles.badgePillText, { color: COLORS.successText }]}>
+                                    {formatProviderLabel(provider)}
                                 </Text>
                             </View>
                         ))}
                         {linkedProviders.length === 0 && (
-                            <View style={styles.badgeNeutral}>
-                                <Text style={styles.badgeNeutralText}>Email & mot de passe</Text>
+                            <View style={styles.badgePill}>
+                                <Text style={styles.badgePillText}>Email & mot de passe</Text>
                             </View>
                         )}
                     </View>
                 )}
 
-                <Text style={styles.sessionSub}>
+                <Text style={[styles.listRowSub, { color: COLORS.textSecondary }]}>
                     Cette page sert uniquement à associer un compte externe à ton profil ci-dessus. Aucune donnée n'a été modifiée.
                 </Text>
             </View>
 
             <View style={styles.issueCard}>
-                <Text style={styles.issueTitle}>{issue.title}</Text>
+                <View style={styles.sectionTitleRow}>
+                    <Ionicons name="alert-circle" size={20} color={COLORS.warning} />
+                    <Text style={styles.issueTitle}>{issue.title}</Text>
+                </View>
                 <Text style={styles.issueMessage}>{issue.message}</Text>
                 <View style={styles.lockBox}>
+                    <Ionicons name="bulb-outline" size={18} color={COLORS.accent} />
                     <Text style={styles.lockText}>{getProviderTip(issue.provider)}</Text>
                 </View>
             </View>
 
             {account && (
                 <View style={styles.sectionCard}>
-                    <Text style={styles.sectionTitle}>Choisir le compte à lier</Text>
+                    <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>
+                        Choisir le compte à lier
+                    </Text>
                     <Text style={styles.sectionSub}>
                         Sélectionne le service externe à associer à {headingName} :
                     </Text>
@@ -320,6 +343,7 @@ export function LinkAccountScreen({
                     {
                         const isLinked = linkedProviders.includes(item.id);
                         const isFailedTarget = issue.provider === item.id;
+
                         let rowStyle: ViewStyle = styles.listRow;
                         if (isFailedTarget && !isLinked)
                             rowStyle = styles.linkRowHighlight;
@@ -330,9 +354,9 @@ export function LinkAccountScreen({
                         {
                             buttonVariant = 'primary';
                             if (issue.reason === 'already_linked_other')
-                                buttonTitle = `Autre compte ${item.name}`;
+                                buttonTitle = `Autre ${item.name}`;
                             else
-                                buttonTitle = `Réessayer ${item.name}`;
+                                buttonTitle = 'Réessayer';
                         }
 
                         let statusText = item.desc;
@@ -343,20 +367,38 @@ export function LinkAccountScreen({
 
                         return (
                             <View key={item.id} style={rowStyle}>
-                                <View style={styles.listRowText}>
-                                    <Text style={styles.listRowTitle}>{item.name}</Text>
-                                    <Text style={styles.listRowSub}>{statusText}</Text>
+                                <View style={styles.userRowLeft}>
+                                    <View style={styles.iconBtn}>
+                                        <ProviderLogo provider={item.id} size={18} />
+                                    </View>
+                                    <View style={styles.listRowText}>
+                                        <Text style={styles.listRowTitle} numberOfLines={1}>
+                                            {item.name}
+                                        </Text>
+                                        <Text style={styles.listRowSub} numberOfLines={2}>
+                                            {statusText}
+                                        </Text>
+                                    </View>
                                 </View>
                                 {isLinked && (
-                                    <View style={styles.badgeLinked}>
-                                        <Text style={styles.badgeLinkedText}>✓ Lié</Text>
+                                    <View
+                                        style={[
+                                            styles.badgePill,
+                                            { backgroundColor: COLORS.successBg, borderColor: COLORS.successBorder },
+                                        ]}
+                                    >
+                                        <Ionicons name="checkmark" size={14} color={COLORS.successText} />
+                                        <Text style={[styles.badgePillText, { color: COLORS.successText }]}>
+                                            Lié
+                                        </Text>
                                     </View>
                                 )}
                                 {!isLinked && (
                                     <SimpleButton
                                         title={buttonTitle}
-                                        onPress={() => handleRetryLink(item.id)}
-                                        disabled={busy}
+                                        onPress={() => void handleRetryLink(item.id)}
+                                        loading={busyProvider === item.id}
+                                        disabled={busyProvider !== null}
                                         variant={buttonVariant}
                                         compact
                                     />
@@ -365,11 +407,11 @@ export function LinkAccountScreen({
                         );
                     })}
 
-                    <View style={styles.profileActionsRow}>
+                    <View style={styles.actionsWrap}>
                         <SimpleButton
                             title="Retourner sur mon profil"
                             onPress={onBackToProfile}
-                            disabled={busy}
+                            disabled={busyProvider !== null}
                             variant="outline"
                             compact
                         />
@@ -378,18 +420,20 @@ export function LinkAccountScreen({
             )}
 
             {showSwitchCard && (
-                <View style={styles.switchAccountCard}>
+                <View style={styles.sectionCard}>
                     <Text style={styles.listRowTitle}>
                         Tu voulais plutôt ouvrir cet autre compte ?
                     </Text>
-                    <Text style={styles.switchAccountText}>
+                    <Text style={[styles.listRowSub, { marginTop: 4 }]}>
                         Si tu souhaites basculer sur le compte Music Room déjà relié à cet accès externe, déconnecte-toi d'abord de ta session actuelle.
                     </Text>
-                    <View style={styles.profileActionsRow}>
+                    <View style={styles.actionsWrap}>
                         <SimpleButton
                             title="Me déconnecter pour changer de compte"
-                            onPress={handleConfirmSwitch}
-                            disabled={busy}
+                            icon="log-out-outline"
+                            onPress={() => void handleConfirmSwitch()}
+                            loading={busyProvider === 'switch'}
+                            disabled={busyProvider !== null}
                             variant="danger"
                             compact
                         />
