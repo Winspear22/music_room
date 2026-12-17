@@ -68,6 +68,9 @@ import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen';
 import { UserProfileScreen } from './src/screens/UserProfileScreen';
 import { VerifyEmailScreen } from './src/screens/VerifyEmailScreen';
+import { SpotifyPlaylists } from './src/spotify/SpotifyPlaylists';
+import { SpotifyPlayerBar, SpotifyPlayerProvider } from './src/spotify/SpotifyPlayer';
+import { isSpotifyWebCallback } from './src/spotify/session';
 import { COLORS, styles } from './src/styles/styles';
 
 export type Screen =
@@ -214,6 +217,8 @@ function parseStoredLinkIssue(raw: string | null): OAuthLinkIssue | null
 function syncWebUrl(next: Screen, replace = false, viewedUserId: string | null = null): void
 {
     if (Platform.OS !== 'web')
+        return;
+    if (next === 'playlists' && isSpotifyWebCallback())
         return;
     document.title = SCREEN_TITLES[next];
     let target = SCREEN_PATHS[next];
@@ -1051,14 +1056,7 @@ function AppShell()
                     contentContainerStyle={styles.pageScrollContent}
                     keyboardShouldPersistTaps="handled"
                 >
-                    <WipSection
-                        chibi="playlists"
-                        icon="musical-notes-outline"
-                        badge="Prochaine étape · Collaboratif"
-                        title="Playlists collaboratives"
-                        description="Crée et co-édite bientôt des playlists à plusieurs en temps réel avec gestion fine des droits et synchronisation instantanée."
-                        onGoHome={() => goTo('home')}
-                    />
+                    <SpotifyPlaylists />
                 </ScrollView>
             );
         }
@@ -1232,6 +1230,7 @@ function AppShell()
                     {renderBody()}
                 </KeyboardAvoidingView>
 
+                <SpotifyPlayerBar />
                 {renderBottomTabs()}
                 <StatusBar style="light" />
             </View>
@@ -1245,7 +1244,7 @@ export default function App()
         <SafeAreaProvider>
             <ToastProvider>
                 <ConfirmProvider>
-                    <AppShell />
+                    <SpotifyPlayerProvider><AppShell /></SpotifyPlayerProvider>
                 </ConfirmProvider>
             </ToastProvider>
         </SafeAreaProvider>

@@ -26,12 +26,14 @@ import { MailModule } from './mail/mail.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { UsersModule } from './users/users.module.js';
 import oauthConfig from './config/oauth.config.js';
+import musicConfig from './config/music.config.js';
+import { MusicModule } from './music/music.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [databaseConfig, redisConfig, mailConfig, authConfig, oauthConfig],
+      load: [databaseConfig, redisConfig, mailConfig, authConfig, oauthConfig, musicConfig],
       validationSchema: envValidationSchema,
     }),
       DatabaseModule,
@@ -41,6 +43,7 @@ import oauthConfig from './config/oauth.config.js';
       UsersModule,
       FriendsModule,
       AuthModule,
+      MusicModule,
   ],
   controllers: [AppController],
   providers: [AppService,

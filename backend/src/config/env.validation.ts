@@ -60,4 +60,13 @@ export const envValidationSchema = Joi.object({
     .uri({ scheme: ['http', 'https'] })
     .allow('')
     .optional(),
+
+  // Fournisseur musical (Deezer, API catalogue publique : aucune clé requise)
+  DEEZER_TIMEOUT_MS: Joi.number().integer().min(500).max(15000).default(4000),
+  DEEZER_MAX_RETRIES: Joi.number().integer().min(0).max(4).default(2),
+  DEEZER_RETRY_BASE_DELAY_MS: Joi.number().integer().min(0).max(5000).default(200),
+  DEEZER_OUTBOUND_LIMIT: Joi.number().integer().min(1).max(50).default(40),
+  DEEZER_OUTBOUND_WINDOW_SECONDS: Joi.number().integer().min(1).max(60).default(5),
+  MUSIC_SEARCH_CACHE_TTL_SECONDS: Joi.number().integer().min(0).max(600).default(300), // < durée de vie des URLs d'extrait (~15 min)
+  MUSIC_METADATA_CACHE_TTL_SECONDS: Joi.number().integer().min(0).max(86400).default(3600),
 });
