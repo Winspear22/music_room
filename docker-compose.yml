@@ -4,6 +4,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
       target: dev
+    user: "${CONTAINER_USER:-1000:1000}"
     container_name: music_room_backend
     restart: unless-stopped
     env_file:
@@ -31,6 +32,7 @@ services:
       context: ./mobile
       dockerfile: Dockerfile
       target: dev
+    user: "${CONTAINER_USER:-1000:1000}"
     container_name: music_room_mobile
     restart: unless-stopped
     environment:
@@ -46,7 +48,7 @@ services:
     networks:
       - music_room_net
   postgresql:
-    image: postgres:17
+    image: docker.io/library/postgres:17
     container_name: postgres_db
     restart: unless-stopped
     environment:
@@ -65,7 +67,7 @@ services:
     networks:
       - music_room_net
   redis:
-    image: redis:8
+    image: docker.io/library/redis:8
     container_name: redis_db
     restart: unless-stopped
     environment:
@@ -83,7 +85,7 @@ services:
     networks:
       - music_room_net
   mailpit:
-    image: axllent/mailpit
+    image: docker.io/axllent/mailpit:latest
     container_name: mailpit
     restart: unless-stopped
     ports:

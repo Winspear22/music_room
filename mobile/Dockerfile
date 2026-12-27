@@ -1,5 +1,5 @@
 # Active Node.js LTS on Debian (slim), matching backend/Dockerfile
-FROM node:26-slim AS base
+FROM docker.io/library/node:26-slim AS base
 
 WORKDIR /app
 # Non-root `node` user (UID/GID 1000) so dev files stay owned by the host user
