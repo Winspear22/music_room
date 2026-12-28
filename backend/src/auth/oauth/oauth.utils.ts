@@ -104,3 +104,34 @@ export function toOAuthErrorCode(err: unknown): string
         return 'server_error';
     return ERROR_CODES[err.getStatus()] ?? 'server_error';
 }
+
+// Valide un deep link mobile fourni par le client (anti open-redirect) :
+// - Toujours autorisé : le scheme natif configuré (ex: musicroom://auth/callback)
+// - En dev uniquement (allowExpoGo) : URL Expo Go exp(s)://<host>/(+--/)?auth/callback
+export function isAllowedMobileRedirectUri(
+    raw: string,
+    configuredDeepLink: string,
+    allowExpoGo: boolean,
+): boolean
+{
+    const candidate = raw.trim();
+    if (!candidate || candidate.length > 256)
+        return false;
+    if (candidate === configuredDeepLink)
+        return true;
+    if (!allowExpoGo)
+        return false;
+    try
+    {
+        const parsed = new URL(candidate);
+        if (parsed.protocol !== 'exp:' && parsed.protocol !== 'exps:')
+            return false;
+        if (!parsed.hostname || parsed.username || parsed.password || parsed.search || parsed.hash)
+            return false;
+        return parsed.pathname === '/--/auth/callback' || parsed.pathname === '/auth/callback';
+    }
+    catch
+    {
+        return false;
+    }
+}

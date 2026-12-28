@@ -11,6 +11,7 @@
 /* ************************************************************************** */
 
 import * as Crypto from 'expo-crypto';
+import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 import { ApiError, apiRequest, authRequest, isValidTokenPair, normalizeBaseUrl, type TokenPair } from './client';
@@ -20,6 +21,8 @@ import {
     savePendingLinkProvider,
     savePkceVerifier,
 } from './storage';
+
+WebBrowser.maybeCompleteAuthSession();
 
 export type OAuthProvider = 'google' | 'facebook' | '42';
 
@@ -42,6 +45,51 @@ export interface OAuthLinkIssue
 }
 
 const MOBILE_REDIRECT_URL = 'musicroom://auth/callback';
+
+// En build natif -> musicroom://auth/callback ; sous Expo Go -> exp(s)://<host>/--/auth/callback
+function normalizeExpoBaseToCallback(rawUrl: string): string | null
+{
+    const trimmed = rawUrl.trim();
+    if (!trimmed.startsWith('exp://') && !trimmed.startsWith('exps://'))
+        return null;
+    const withoutQuery = trimmed.split(/[?#]/)[0];
+    const beforeExpoPath = withoutQuery.split('/--')[0].replace(/\/+$/, '');
+    if (!beforeExpoPath)
+        return null;
+    return `${beforeExpoPath}/--/auth/callback`;
+}
+
+async function resolveMobileRedirectUrl(): Promise<string>
+{
+    try
+    {
+        const created = Linking.createURL('auth/callback');
+        if (created && (created.startsWith('exp://') || created.startsWith('exps://')))
+            return created;
+        // Sous Expo Go, si createURL renvoie le scheme natif (musicroom://), on récupère l'URL Expo Go réelle
+        const initialUrl = await Linking.getInitialURL();
+        const fromInitial = initialUrl ? normalizeExpoBaseToCallback(initialUrl) : null;
+        if (fromInitial)
+            return fromInitial;
+        if (created)
+            return created;
+    }
+    catch
+    {
+        try
+        {
+            const initialUrl = await Linking.getInitialURL();
+            const fromInitial = initialUrl ? normalizeExpoBaseToCallback(initialUrl) : null;
+            if (fromInitial)
+                return fromInitial;
+        }
+        catch
+        {
+            // Fallback sur le scheme natif déclaré dans app.json
+        }
+    }
+    return MOBILE_REDIRECT_URL;
+}
 
 // Liste blanche stricte des hôtes OAuth autorisés (bloque open redirect / javascript: via serveur tiers)
 const TRUSTED_OAUTH_HOSTS: Record<OAuthProvider, string> = {
@@ -290,8 +338,9 @@ export async function startOAuthLogin(
         return null;
     }
 
-    const authUrl = `${cleanBase}/auth/oauth/${provider}?client=mobile&code_challenge=${encodeURIComponent(pkce.challenge)}`;
-    const result = await WebBrowser.openAuthSessionAsync(authUrl, MOBILE_REDIRECT_URL);
+    const mobileRedirectUrl = await resolveMobileRedirectUrl();
+    const authUrl = `${cleanBase}/auth/oauth/${provider}?client=mobile&code_challenge=${encodeURIComponent(pkce.challenge)}&redirect_uri=${encodeURIComponent(mobileRedirectUrl)}`;
+    const result = await WebBrowser.openAuthSessionAsync(authUrl, mobileRedirectUrl);
     if (result.type !== 'success')
         return null;
 
@@ -334,12 +383,21 @@ export async function startOAuthLink(
     }
 
     let client = 'mobile';
+    let mobileRedirectUrl = MOBILE_REDIRECT_URL;
+    let redirectQuery = '';
     if (Platform.OS === 'web')
+    {
         client = 'web';
+    }
+    else
+    {
+        mobileRedirectUrl = await resolveMobileRedirectUrl();
+        redirectQuery = `&redirect_uri=${encodeURIComponent(mobileRedirectUrl)}`;
+    }
 
     const { authorizationUrl } = await authRequest<{ authorizationUrl: string }>(
         apiUrl,
-        `/auth/oauth/link/${provider}?client=${client}&code_challenge=${encodeURIComponent(pkce.challenge)}`,
+        `/auth/oauth/link/${provider}?client=${client}&code_challenge=${encodeURIComponent(pkce.challenge)}${redirectQuery}`,
         activeTokens,
         trackRefresh,
         { method: 'POST' },
@@ -355,7 +413,7 @@ export async function startOAuthLink(
         return null;
     }
 
-    const result = await WebBrowser.openAuthSessionAsync(safeAuthUrl, MOBILE_REDIRECT_URL);
+    const result = await WebBrowser.openAuthSessionAsync(safeAuthUrl, mobileRedirectUrl);
     if (result.type !== 'success')
         return { cancelled: true };
 

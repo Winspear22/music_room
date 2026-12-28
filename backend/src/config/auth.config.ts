@@ -26,4 +26,5 @@ export default registerAs('auth', () => ({
     passwordResetTtlMinutes: Number(process.env.PASSWORD_RESET_TTL_MINUTES ?? 15),
     frontendUrl: process.env.FRONTEND_URL ?? 'http://localhost:8081',
     mobileDeepLinkUrl: process.env.MOBILE_DEEP_LINK_URL ?? 'musicroom://auth/callback',
+    allowExpoGoRedirect: process.env.NODE_ENV !== 'production',
 }));

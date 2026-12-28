@@ -36,8 +36,9 @@ services:
     container_name: music_room_mobile
     restart: unless-stopped
     environment:
-      # Passe UNIQUEMENT EXPO_TOKEN (jamais les secrets Postgres/JWT du backend !)
+      # Passe UNIQUEMENT EXPO_TOKEN et l'URL publique de l'API (jamais les secrets Postgres/JWT du backend !)
       EXPO_TOKEN: ${EXPO_TOKEN:-}
+      EXPO_PUBLIC_API_URL: ${EXPO_PUBLIC_API_URL:-}
     ports:
       - "${MOBILE_PORT:-8081}:8081"
     volumes:
@@ -95,6 +96,19 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      - music_room_net
+  tunnel:
+    image: docker.io/ngrok/ngrok:latest
+    container_name: music_room_tunnel
+    restart: unless-stopped
+    profiles:
+      - tunnel
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    command: ["http", "http://backend:3000", "--url=https://${NGROK_DOMAIN}"]
+    depends_on:
+      - backend
     networks:
       - music_room_net
 

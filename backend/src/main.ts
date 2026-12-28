@@ -80,7 +80,7 @@ async function bootstrap()
     app.enableCors({
         origin: buildAllowedOrigins(frontendUrl, isProd),
         methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-        allowedHeaders: ['Content-Type', 'Authorization', 'X-App-Platform', 'X-App-Device', 'X-App-Version'],
+        allowedHeaders: ['Content-Type', 'Authorization', 'X-App-Platform', 'X-App-Device', 'X-App-Version', 'ngrok-skip-browser-warning'],
         maxAge: 600,
     });
 
