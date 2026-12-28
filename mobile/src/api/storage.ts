@@ -294,3 +294,8 @@ export async function clearOAuthPendingState(): Promise<void>
         // Ignore proprement
     }
 }
+
+// Identifiant de CET appareil enregistré côté serveur (un par compte)
+export const saveThisDeviceId = (userId: string, id: string) => setItem(`mr_device_${userId}`, id);
+export const loadThisDeviceId = (userId: string) => getItem(`mr_device_${userId}`);
+export const clearThisDeviceId = (userId: string) => removeItem(`mr_device_${userId}`);

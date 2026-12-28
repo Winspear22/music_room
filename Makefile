@@ -111,8 +111,12 @@ mobile-logs:
 mobile-tsc:
 	$(COMPOSE) exec mobile npx tsc --noEmit
 
+# Lance les tests Vitest du mobile (client API, playlists, délégation)
+mobile-test:
+	$(COMPOSE) exec mobile npm test
+
 # Lance Expo en mode --tunnel avec QR code pour ton vrai téléphone Android/iOS
 mobile-tunnel:
 	$(COMPOSE) exec mobile npx expo start --tunnel --port 8082
 
-.PHONY: all up dev down stop logs ps shell db-shell redis-cli db-migrate db-revert db-show db-seed db-unseed mobile-logs mobile-tsc mobile-tunnel test lint build clean fclean re
+.PHONY: all up dev down stop logs ps shell db-shell redis-cli db-migrate db-revert db-show db-seed db-unseed mobile-logs mobile-tsc mobile-test mobile-tunnel test lint build clean fclean re

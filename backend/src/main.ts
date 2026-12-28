@@ -79,7 +79,7 @@ async function bootstrap()
     const frontendUrl = configService.get<string>('FRONTEND_URL', 'http://localhost:8081');
     app.enableCors({
         origin: buildAllowedOrigins(frontendUrl, isProd),
-        methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
         allowedHeaders: ['Content-Type', 'Authorization', 'X-App-Platform', 'X-App-Device', 'X-App-Version'],
         maxAge: 600,
     });

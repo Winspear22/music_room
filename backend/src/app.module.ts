@@ -22,6 +22,9 @@ import redisConfig from './config/redis.config.js';
 import { DatabaseModule } from './database/database.module.js';
 import { FriendsModule } from './friends/friends.module.js';
 import { HealthModule } from './health/health.module.js';
+import { DelegationModule } from './delegation/delegation.module.js';
+import { MusicModule } from './music/music.module.js';
+import { PlaylistsModule } from './playlists/playlists.module.js';
 import { MailModule } from './mail/mail.module.js';
 import { RedisModule } from './redis/redis.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -41,6 +44,9 @@ import oauthConfig from './config/oauth.config.js';
       UsersModule,
       FriendsModule,
       AuthModule,
+      PlaylistsModule,
+      MusicModule,
+      DelegationModule,
   ],
   controllers: [AppController],
   providers: [AppService,

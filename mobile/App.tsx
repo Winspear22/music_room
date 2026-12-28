@@ -59,10 +59,12 @@ import { MangaBackdrop } from './src/components/MangaBackdrop';
 import { SimpleButton } from './src/components/SimpleButton';
 import { ToastProvider, useToast } from './src/components/ToastProvider';
 import { UserAvatar } from './src/components/UserAvatar';
+import { DevicesScreen } from './src/screens/DevicesScreen';
 import { FriendsScreen, type FriendsSubTab } from './src/screens/FriendsScreen';
 import { HomeScreen, WipSection } from './src/screens/HomeScreen';
 import { LinkAccountScreen } from './src/screens/LinkAccountScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { PlaylistsScreen } from './src/screens/PlaylistsScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { ResetPasswordScreen } from './src/screens/ResetPasswordScreen';
@@ -74,6 +76,7 @@ export type Screen =
     | 'home'
     | 'rooms'
     | 'playlists'
+    | 'devices'
     | 'friends'
     | 'userProfile'
     | 'login'
@@ -94,6 +97,7 @@ const SCREEN_PATHS: Record<Screen, string> = {
     home: '/',
     rooms: '/rooms',
     playlists: '/playlists',
+    devices: '/devices',
     friends: '/friends',
     userProfile: '/friends',
     login: '/login',
@@ -108,6 +112,7 @@ const SCREEN_TITLES: Record<Screen, string> = {
     home: 'Music Room',
     rooms: 'Salles & Votes · Music Room',
     playlists: 'Playlists · Music Room',
+    devices: 'Appareils · Music Room',
     friends: 'Amis · Music Room',
     userProfile: 'Profil utilisateur · Music Room',
     login: 'Connexion · Music Room',
@@ -128,6 +133,7 @@ const APP_TABS: Array<{
     { id: 'home', label: 'Accueil', chibi: 'home', icon: 'home-outline', activeIcon: 'home' },
     { id: 'rooms', label: 'Salles', chibi: 'rooms', icon: 'radio-outline', activeIcon: 'radio' },
     { id: 'playlists', label: 'Playlists', chibi: 'playlists', icon: 'musical-notes-outline', activeIcon: 'musical-notes' },
+    { id: 'devices', label: 'Appareils', icon: 'phone-portrait-outline', activeIcon: 'phone-portrait' },
     { id: 'friends', label: 'Amis', chibi: 'friends', icon: 'people-outline', activeIcon: 'people' },
     { id: 'profile', label: 'Profil', icon: 'person-outline', activeIcon: 'person' },
 ];
@@ -150,6 +156,8 @@ function pathToScreen(pathname: string): Screen
         return 'rooms';
     if (clean === '/playlists')
         return 'playlists';
+    if (clean === '/devices')
+        return 'devices';
     if (clean === '/friends')
         return 'friends';
     if (clean === '/login')
@@ -171,6 +179,8 @@ function isProtectedScreen(target: Screen): boolean
 {
     return (
         target === 'profile'
+        || target === 'playlists'
+        || target === 'devices'
         || target === 'linkAccount'
         || target === 'friends'
         || target === 'userProfile'
@@ -434,7 +444,7 @@ function AppShell()
                     goTo('login');
                 return true;
             }
-            if (current === 'rooms' || current === 'playlists' || current === 'friends' || current === 'profile')
+            if (current === 'rooms' || current === 'playlists' || current === 'devices' || current === 'friends' || current === 'profile')
             {
                 goTo('home');
                 return true;
@@ -1042,24 +1052,29 @@ function AppShell()
             );
         }
 
-        if (screen === 'playlists')
+        if (screen === 'playlists' && tokens)
         {
             return (
-                <ScrollView
+                <PlaylistsScreen
                     key="playlists"
-                    style={styles.pageScroll}
-                    contentContainerStyle={styles.pageScrollContent}
-                    keyboardShouldPersistTaps="handled"
-                >
-                    <WipSection
-                        chibi="playlists"
-                        icon="musical-notes-outline"
-                        badge="Prochaine étape · Collaboratif"
-                        title="Playlists collaboratives"
-                        description="Crée et co-édite bientôt des playlists à plusieurs en temps réel avec gestion fine des droits et synchronisation instantanée."
-                        onGoHome={() => goTo('home')}
-                    />
-                </ScrollView>
+                    apiUrl={apiUrl}
+                    tokens={tokens}
+                    onTokensRefreshed={handleTokensRefreshed}
+                    onSessionExpired={handleSessionExpired}
+                />
+            );
+        }
+
+        if (screen === 'devices' && tokens)
+        {
+            return (
+                <DevicesScreen
+                    key="devices"
+                    apiUrl={apiUrl}
+                    tokens={tokens}
+                    onTokensRefreshed={handleTokensRefreshed}
+                    onSessionExpired={handleSessionExpired}
+                />
             );
         }
 

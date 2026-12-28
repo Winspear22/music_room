@@ -1,0 +1,1 @@
+{ "name": "loadtest", "private": true, "type": "module", "scripts": { "start": "node run.mjs" }, "dependencies": { "autocannon": "^8.0.0" } }
