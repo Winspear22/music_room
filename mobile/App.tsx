@@ -133,7 +133,7 @@ const APP_TABS: Array<{
     { id: 'home', label: 'Accueil', chibi: 'home', icon: 'home-outline', activeIcon: 'home' },
     { id: 'rooms', label: 'Salles', chibi: 'rooms', icon: 'radio-outline', activeIcon: 'radio' },
     { id: 'playlists', label: 'Playlists', chibi: 'playlists', icon: 'musical-notes-outline', activeIcon: 'musical-notes' },
-    { id: 'devices', label: 'Appareils', icon: 'phone-portrait-outline', activeIcon: 'phone-portrait' },
+    { id: 'devices', label: 'Appareils', chibi: 'devices', icon: 'phone-portrait-outline', activeIcon: 'phone-portrait' },
     { id: 'friends', label: 'Amis', chibi: 'friends', icon: 'people-outline', activeIcon: 'people' },
     { id: 'profile', label: 'Profil', icon: 'person-outline', activeIcon: 'person' },
 ];

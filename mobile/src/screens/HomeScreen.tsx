@@ -17,7 +17,7 @@ import { SimpleButton } from '../components/SimpleButton';
 import { UserAvatar } from '../components/UserAvatar';
 import { COLORS, styles } from '../styles/styles';
 
-type UpcomingTab = 'rooms' | 'playlists' | 'friends';
+type UpcomingTab = 'rooms' | 'playlists' | 'devices' | 'friends';
 
 interface HomeUserSummary
 {
@@ -63,8 +63,15 @@ const FEATURES: Array<{
         tab: 'playlists',
         icon: 'musical-notes-outline',
         title: 'Playlists collaboratives',
-        desc: 'Édition multi-utilisateurs de playlists en direct avec permissions',
-        ready: false,
+        desc: 'Co-édition de playlists avec droits, visibilité publique ou privée et recherche Deezer',
+        ready: true,
+    },
+    {
+        tab: 'devices',
+        icon: 'phone-portrait-outline',
+        title: 'Appareils & Délégation',
+        desc: 'Lie tes appareils et laisse un ami piloter ta lecture sur ses enceintes',
+        ready: true,
     },
 ];
 
