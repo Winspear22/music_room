@@ -1,5 +1,5 @@
 # Active Node.js LTS on Debian (slim)
-FROM node:26-slim AS base
+FROM docker.io/library/node:26-slim AS base
 
 WORKDIR /app
 # Give ownership of /app to the built-in non-root `node` user (UID/GID 1000)

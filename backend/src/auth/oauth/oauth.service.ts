@@ -14,14 +14,17 @@ import {
     BadRequestException,
     ConflictException,
     ForbiddenException,
+    Inject,
     Injectable,
     Logger,
     NotFoundException,
     UnauthorizedException,
 } from '@nestjs/common';
+import { type ConfigType } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomBytes } from 'node:crypto';
 import { DataSource, Not, Raw, Repository } from 'typeorm';
+import authConfig from '../../config/auth.config.js';
 import { RedisService } from '../../redis/redis.service.js';
 import { User } from '../../users/entities/user.entity.js';
 import { OAuthAccount, type OAuthProvider } from '../entities/oauth-account.entity.js';
@@ -29,6 +32,7 @@ import { type AuthTokensResponse, type SessionMeta, SessionService } from '../se
 import { type OAuthProfile, type OAuthProviderStrategy } from './oauth-provider.interface.js';
 import {
     CODE_CHALLENGE_RE,
+    isAllowedMobileRedirectUri,
     isUniqueViolation,
     normalizeEmail,
     parseJsonObject,
@@ -47,6 +51,7 @@ export interface OAuthStatePayload
     userId?: string;
     clientType: 'web' | 'mobile';
     codeChallenge: string;
+    mobileRedirectUri?: string;
 }
 
 // Résultat en attente stocké 60s derrière l'OTC, récupérable UNIQUEMENT avec le code_verifier PKCE
@@ -73,6 +78,7 @@ export interface OAuthCallbackResult
 {
     mode: 'login' | 'link';
     clientType: 'web' | 'mobile';
+    mobileRedirectUri?: string;
     otc?: string;
     error?: string;
 }
@@ -93,6 +99,8 @@ export class OAuthService
         private readonly sessionService: SessionService,
         private readonly redisService: RedisService,
         private readonly dataSource: DataSource,
+        @Inject(authConfig.KEY)
+        private readonly config: ConfigType<typeof authConfig>,
     ) {}
 
     registerStrategy(strategy: OAuthProviderStrategy): void
@@ -111,8 +119,9 @@ export class OAuthService
     // Génère un state anti-CSRF (5 min dans Redis) lié au code_challenge PKCE du client
     async buildAuthorizationUrl(
         provider: string,
-        payload: Omit<OAuthStatePayload, 'provider' | 'codeChallenge'>,
+        payload: Omit<OAuthStatePayload, 'provider' | 'codeChallenge' | 'mobileRedirectUri'>,
         codeChallenge: unknown,
+        mobileRedirectUri?: unknown,
     ): Promise<string>
     {
         const strategy = this.getStrategy(provider);
@@ -122,7 +131,29 @@ export class OAuthService
         if (typeof codeChallenge !== 'string' || !CODE_CHALLENGE_RE.test(codeChallenge))
             throw new BadRequestException('Missing or invalid code_challenge (PKCE S256, base64url, 43 chars)');
 
-        const stateData: OAuthStatePayload = { ...payload, provider: strategy.provider, codeChallenge };
+        let validatedMobileRedirect: string | undefined;
+        if (payload.clientType === 'mobile' && mobileRedirectUri !== undefined && mobileRedirectUri !== '')
+        {
+            if (
+                typeof mobileRedirectUri !== 'string'
+                || !isAllowedMobileRedirectUri(
+                    mobileRedirectUri,
+                    this.config.mobileDeepLinkUrl,
+                    this.config.allowExpoGoRedirect,
+                )
+            )
+            {
+                throw new BadRequestException('Invalid mobile redirect_uri');
+            }
+            validatedMobileRedirect = mobileRedirectUri.trim();
+        }
+
+        const stateData: OAuthStatePayload = {
+            ...payload,
+            provider: strategy.provider,
+            codeChallenge,
+            ...(validatedMobileRedirect ? { mobileRedirectUri: validatedMobileRedirect } : {}),
+        };
         await this.redisService.set(`oauth:state:${state}`, JSON.stringify(stateData), 300);
         return url;
     }
@@ -154,7 +185,12 @@ export class OAuthService
                     let errorCode = 'bad_request';
                     if (oauthError !== undefined)
                         errorCode = 'access_denied';
-                    return { mode: burned.mode, clientType: burned.clientType, error: errorCode };
+                    return {
+                        mode: burned.mode,
+                        clientType: burned.clientType,
+                        mobileRedirectUri: burned.mobileRedirectUri,
+                        error: errorCode,
+                    };
                 }
             }
             throw new BadRequestException('Missing or invalid OAuth code or state');
@@ -174,7 +210,12 @@ export class OAuthService
             const pending = await this.buildPendingResult(stateData, profile);
             const otc = randomBytes(32).toString('hex');
             await this.redisService.set(`oauth:otc:${otc}`, JSON.stringify(pending), 60);
-            return { mode: stateData.mode, clientType: stateData.clientType, otc };
+            return {
+                mode: stateData.mode,
+                clientType: stateData.clientType,
+                mobileRedirectUri: stateData.mobileRedirectUri,
+                otc,
+            };
         }
         catch (err)
         {
@@ -186,7 +227,12 @@ export class OAuthService
                     detail = err.stack;
                 this.logger.error('Unexpected OAuth callback failure', detail);
             }
-            return { mode: stateData.mode, clientType: stateData.clientType, error: errorCode };
+            return {
+                mode: stateData.mode,
+                clientType: stateData.clientType,
+                mobileRedirectUri: stateData.mobileRedirectUri,
+                error: errorCode,
+            };
         }
     }
 
@@ -205,6 +251,20 @@ export class OAuthService
             return null;
         if (data.clientType !== 'web' && data.clientType !== 'mobile')
             return null;
+        if (
+            data.mobileRedirectUri !== undefined
+            && (
+                typeof data.mobileRedirectUri !== 'string'
+                || !isAllowedMobileRedirectUri(
+                    data.mobileRedirectUri,
+                    this.config.mobileDeepLinkUrl,
+                    this.config.allowExpoGoRedirect,
+                )
+            )
+        )
+        {
+            return null;
+        }
         return data;
     }
 

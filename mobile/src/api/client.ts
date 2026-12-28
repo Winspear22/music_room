@@ -13,9 +13,35 @@
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 
-export const DEFAULT_API_URL = 'http://localhost:3000/api/v1';
+const FALLBACK_API_URL = 'http://localhost:3000/api/v1';
 const APP_VERSION = '1.0.0';
 const REQUEST_TIMEOUT_MS = 15_000;
+
+function resolveDefaultApiUrl(): string
+{
+    const raw = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '') ?? '';
+    if (raw && isHttpUrl(raw))
+        return raw;
+    return FALLBACK_API_URL;
+}
+
+export const DEFAULT_API_URL = resolveDefaultApiUrl();
+
+function isNgrokUrl(url: string): boolean
+{
+    try
+    {
+        const host = new URL(url).hostname.toLowerCase();
+        return host.endsWith('.ngrok-free.app')
+            || host.endsWith('.ngrok-free.dev')
+            || host.endsWith('.ngrok.io')
+            || host.endsWith('.ngrok.app');
+    }
+    catch
+    {
+        return false;
+    }
+}
 
 // Construit un nom d'appareil lisible pour les logs V.6 (ex: "samsung SM-S918B", "Apple iPhone 15")
 function resolveDeviceLabel(): string
@@ -167,6 +193,8 @@ export async function apiRequest<T>(
         'X-App-Device': DEVICE_LABEL,
         'X-App-Version': APP_VERSION,
     };
+    if (isNgrokUrl(cleanBase))
+        headers['ngrok-skip-browser-warning'] = 'true';
 
     let rawBody: string | undefined;
     if (options.body !== undefined)

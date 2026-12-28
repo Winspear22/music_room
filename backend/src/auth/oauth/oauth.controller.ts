@@ -19,6 +19,7 @@ import {
     HttpCode,
     HttpStatus,
     Inject,
+    Logger,
     Param,
     Post,
     Query,
@@ -65,10 +66,58 @@ function resolveClientType(client: unknown): 'web' | 'mobile'
     return 'web';
 }
 
+function escapeHtml(raw: string): string
+{
+    return raw
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+}
+
+// Page de retour mobile : déclenche le deep link automatiquement ET fournit un bouton cliquable
+// (Chrome Custom Tabs sur Android bloque souvent les 302 vers exp(s):// sans clic utilisateur)
+function renderMobileHandoffHtml(deepLinkUrl: string, hasError: boolean): string
+{
+    const safeHref = escapeHtml(deepLinkUrl);
+    const safeJsUrl = JSON.stringify(deepLinkUrl).replaceAll('<', '\\u003c');
+    const heading = hasError ? 'Retour vers Music Room' : 'Connexion validée !';
+    const subtitle = hasError
+        ? 'Appuie sur le bouton ci-dessous pour revenir dans l’application.'
+        : 'Redirection automatique vers Music Room… Si rien ne se passe, appuie sur le bouton ci-dessous.';
+
+    return `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Music Room</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090A0F;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;padding:24px;box-sizing:border-box}
+  .card{max-width:380px;width:100%;background:#12141E;border:1px solid rgba(255,255,255,0.12);border-radius:16px;padding:28px 22px;text-align:center}
+  h1{font-size:20px;margin:0 0 10px;color:#F8FAFC}
+  p{font-size:14px;line-height:1.5;color:#CBD5E1;margin:0 0 22px}
+  a.btn{display:inline-block;background:#E11D48;color:#FFFFFF;text-decoration:none;font-weight:700;padding:13px 22px;border-radius:10px;font-size:15px}
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>${heading}</h1>
+    <p>${subtitle}</p>
+    <a class="btn" href="${safeHref}">Ouvrir Music Room</a>
+  </div>
+  <script>window.location.replace(${safeJsUrl});</script>
+</body>
+</html>`;
+}
+
 @ApiTags('OAuth')
 @Controller('auth/oauth')
 export class OAuthController
 {
+    private readonly logger = new Logger(OAuthController.name);
+
     constructor(
         private readonly oauthService: OAuthService,
         @Inject(authConfig.KEY)
@@ -85,7 +134,10 @@ export class OAuthController
             params.set('error', result.error);
 
         if (result.clientType === 'mobile')
-            return `${this.config.mobileDeepLinkUrl}?${params.toString()}`;
+        {
+            const target = result.mobileRedirectUri ?? this.config.mobileDeepLinkUrl;
+            return `${target}?${params.toString()}`;
+        }
         return `${this.config.frontendUrl.replace(/\/+$/, '')}/auth/callback?${params.toString()}`;
     }
 
@@ -108,17 +160,24 @@ export class OAuthController
     @ApiOperation({ summary: 'Redirect user to Google, Facebook or 42 OAuth login (PKCE code_challenge required)' })
     @ApiQuery({ name: 'code_challenge', required: true, description: 'BASE64URL(SHA256(code_verifier))' })
     @ApiQuery({ name: 'client', required: false, enum: ['web', 'mobile'] })
+    @ApiQuery({ name: 'redirect_uri', required: false, description: 'Mobile deep link (Expo Go in dev or configured app scheme)' })
     async startLogin(
         @Param('provider') provider: string,
         @Query('client') client: unknown,
         @Query('code_challenge') codeChallenge: unknown,
+        @Query('redirect_uri') redirectUri: unknown,
         @Res() res: Response,
     )
     {
+        const clientType = resolveClientType(client);
+        this.logger.log(
+            `OAuth startLogin provider=${provider} client=${clientType} redirect_uri=${typeof redirectUri === 'string' ? redirectUri : '(none)'}`,
+        );
         const url = await this.oauthService.buildAuthorizationUrl(
             provider,
-            { mode: 'login', clientType: resolveClientType(client) },
+            { mode: 'login', clientType },
             codeChallenge,
+            redirectUri,
         );
         res.redirect(url);
     }
@@ -130,17 +189,20 @@ export class OAuthController
     @ApiOperation({ summary: 'Generate OAuth URL to link Google, Facebook or 42 to current account' })
     @ApiQuery({ name: 'code_challenge', required: true, description: 'BASE64URL(SHA256(code_verifier))' })
     @ApiQuery({ name: 'client', required: false, enum: ['web', 'mobile'] })
+    @ApiQuery({ name: 'redirect_uri', required: false, description: 'Mobile deep link (Expo Go in dev or configured app scheme)' })
     async startLink(
         @Param('provider') provider: string,
         @CurrentUser() user: AuthUser,
         @Query('client') client: unknown,
         @Query('code_challenge') codeChallenge: unknown,
+        @Query('redirect_uri') redirectUri: unknown,
     )
     {
         const authorizationUrl = await this.oauthService.buildAuthorizationUrl(
             provider,
             { mode: 'link', userId: user.id, clientType: resolveClientType(client) },
             codeChallenge,
+            redirectUri,
         );
         return { authorizationUrl };
     }
@@ -159,7 +221,17 @@ export class OAuthController
     {
         const result = await this.oauthService.handleCallback(provider, code, state, oauthError);
         res.setHeader('Cache-Control', 'no-store');
-        res.redirect(this.buildClientRedirect(result));
+        const redirectUrl = this.buildClientRedirect(result);
+        if (result.clientType === 'mobile')
+        {
+            const targetBase = result.mobileRedirectUri ?? this.config.mobileDeepLinkUrl;
+            this.logger.log(`OAuth mobile handoff -> ${targetBase} (mode=${result.mode}, ok=${Boolean(result.otc)})`);
+            res.status(HttpStatus.OK).type('text/html; charset=utf-8').send(
+                renderMobileHandoffHtml(redirectUrl, Boolean(result.error)),
+            );
+            return;
+        }
+        res.redirect(redirectUrl);
     }
 
     @Public()

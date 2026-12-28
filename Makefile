@@ -3,15 +3,23 @@
 #                                                         :::      ::::::::    #
 #    Makefile                                           :+:      :+:    :+:    #
 #                                                     +:+ +:+         +:+      #
-#    By: adnen <adnen@student.42.fr>                +#+  +:+       +#+         #
+#    By: adaloui <adaloui@student.42.fr>            +#+  +:+       +#+         #
 #                                                 +#+#+#+#+#+   +#+            #
 #    Created: 2026/11/25 10:13:11 by adnen             #+#    #+#              #
-#    Updated: 2026/12/01 04:07:00 by adnen            ###   ########.fr        #
+#    Updated: 2026/12/28 16:48:13 by adaloui          ###   ########.fr        #
 #                                                                              #
 # **************************************************************************** #
 
 # Détecte automatiquement docker compose (v2) ou docker-compose (v1)
 COMPOSE := $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
+
+# Adapte l'UID du conteneur : 0:0 sous Podman rootless (42), 1000:1000 sous Docker classique
+IS_PODMAN := $(shell docker --version 2>&1 | grep -qi podman && echo 1 || echo 0)
+ifeq ($(IS_PODMAN),1)
+  export CONTAINER_USER ?= 0:0
+else
+  export CONTAINER_USER ?= 1000:1000
+endif
 
 # Cible par défaut : lance toute la stack en arrière-plan
 all: up
